@@ -1,37 +1,59 @@
-# 🎙️ Multi-Chat — AI Roundtable Discussion System
+# Multi-Chat
 
-> Multi-Agent Discussion Room: Ask a question → Host creates agenda → Guests speak in real-time → Interactive Q&A → Summary Report
+Local-first multi-agent roundtable discussions for research, product thinking, technical review, and decision support.
+
+Multi-Chat turns one question into a structured AI roundtable: a host creates an agenda, guests prepare from different perspectives, the discussion streams in real time, the user can ask follow-up questions, and the session can be exported as a report.
 
 ![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green?logo=fastapi)
 ![Vue](https://img.shields.io/badge/Vue_3-CDN-brightgreen?logo=vue.js)
+![License](https://img.shields.io/badge/License-MIT-black)
 
----
+## What It Does
 
-## ✨ Key Features
+- Runs multi-agent discussions with a configurable host and role-based guests.
+- Supports OpenAI, DeepSeek, Claude, Gemini, Ollama, and other OpenAI-compatible providers through one model adapter.
+- Generates a discussion agenda from the user's topic before guests speak.
+- Streams guest responses in real time through the meeting interface.
+- Supports audience Q&A after the agenda, with the host assigning guests to answer.
+- Uses Tavily web search optionally during guest preparation and host answers.
+- Adds optional vector memory for richer awareness of prior viewpoints and emotional tone.
+- Saves meeting history locally and exports summaries or full conversation logs.
 
-- 🤖 **Multi-Model Support** — OpenAI / DeepSeek / Claude / Gemini / Ollama, unified OpenAI-compatible protocol
-- 🎭 **Intelligent Host** — Four moderation styles (Neutral / Provocative / Guiding / Analytical)
-- 📋 **Auto Agenda Generation** — Host auto-generates discussion topics based on your question
-- 🗣️ **Personalized Guest Speech** — Role-based perspectives + web search for supporting materials
-- 💬 **Audience Q&A** — Free-form questions after the agenda, host assigns guests to answer
-- 📄 **Export Summary Report** — One-click download of meeting records
-- 🔍 **Tavily Web Search** — Auto-search during guest prep, real-time fact-checking
-- ⏸️ **Pause & Resume** — Pause anytime, continue later
-- 💾 **History** — Auto-saved sessions, reviewable and reconfigurable
+## Why This Project Exists
 
-## 🖼️ Interface Preview
+Most chat tools optimize for one assistant answering one user. Multi-Chat explores a different workflow: several AI participants can reason from different stances, challenge each other, and help the user compare trade-offs before making a decision.
 
-```
-Home (Session Cards) → Setup (Select Roles + Topic) → Meeting (Message Stream + Interaction)
-```
+Useful scenarios include:
 
-## 🚀 Quick Start
+- product planning and feature review
+- research question exploration
+- strategy debates and red-team thinking
+- architecture or implementation review
+- writing, brainstorming, and critique sessions
+- personal decision support with multiple perspectives
+
+## Project Status
+
+Multi-Chat is an early-stage open source project, but the core workflow is already usable:
+
+1. configure one or more model providers
+2. create a meeting topic
+3. choose host style and guest roles
+4. generate and revise the agenda
+5. run the streamed discussion
+6. ask follow-up questions
+7. export the session report
+
+The current priority is to make the project easier to install, test, extend, and maintain in the open.
+
+## Quick Start
 
 ### Prerequisites
 
 - Python 3.11+
-- Modern browser (Chrome / Edge / Safari)
+- A modern browser such as Chrome, Edge, or Safari
+- At least one API key for an OpenAI-compatible model provider, or a local Ollama model
 
 ### Start Backend
 
@@ -43,77 +65,105 @@ python -m uvicorn main_v2:app --host 0.0.0.0 --port 8001
 
 ### Open Frontend
 
-Open `frontend/index.html` in your browser, or serve with any static file server.
+Open `frontend/index.html` in your browser, or serve the `frontend` directory with any static file server.
 
 ### Configure Models
 
-Add models via the top-right **"Model Config"** panel:
-- **Platform**: e.g., DeepSeek, OpenAI, Ollama
-- **Base URL**: up to `/v1` (e.g., `https://api.deepseek.com/v1`)
-- **API Key**: Your platform's API key
-- **Model Name**: e.g., `deepseek-chat`, `gpt-4o`
+Add models in the top-right **Model Config** panel:
 
-> For local Ollama models, no API key needed. Set Base URL to `http://localhost:11434/v1`
+| Field | Example |
+| --- | --- |
+| Platform | OpenAI, DeepSeek, Claude, Gemini, Ollama |
+| Base URL | `https://api.deepseek.com/v1` |
+| API Key | provider API key |
+| Model Name | `deepseek-chat`, `gpt-4o`, `llama3` |
 
-### Configure Web Search (Optional)
+For local Ollama models, no API key is required. Set the base URL to `http://localhost:11434/v1`.
 
-Enter your [Tavily API Key](https://tavily.com) (free tier available) under **"Smart Features" → "Web Search"**. When enabled, guests will automatically search for the latest information during preparation, and the host will also search on-demand when answering user questions.
+### Optional Web Search
 
-### Configure Embedding Model (Optional)
+Enter a Tavily API key under **Smart Features -> Web Search**. When enabled, guests can search for supporting material during preparation, and the host can search when answering follow-up questions.
 
-Select an embedding platform under **"Smart Features" → "Vector Memory"**:
+### Optional Vector Memory
 
-| Platform | Base URL | Model | Dimensions | Price |
-|----------|----------|-------|------------|-------|
-| Alibaba DashScope | `dashscope.aliyuncs.com/compatible-mode/v1` | `text-embedding-v4` | 1024 | Free 1M Tokens/month |
-| OpenAI | `api.openai.com/v1` | `text-embedding-3-small` | 1536 | $0.02/1K tokens |
-| Tencent HunYuan | `api.hunyuan.cloud.tencent.com/v1` | `hunyuan-embedding` | 1024 | Pay-as-you-go |
-| Custom | Manual entry | Manual entry | — | — |
+Configure an embedding provider under **Smart Features -> Vector Memory**.
 
-> With Embedding configured, guests can deeply understand other speakers' viewpoints and emotions during the discussion, enabling more targeted responses. Without it, the system falls back to an in-memory solution — all features work normally.
+| Platform | Base URL | Model | Dimensions |
+| --- | --- | --- | --- |
+| Alibaba DashScope | `dashscope.aliyuncs.com/compatible-mode/v1` | `text-embedding-v4` | 1024 |
+| OpenAI | `api.openai.com/v1` | `text-embedding-3-small` | 1536 |
+| Tencent HunYuan | `api.hunyuan.cloud.tencent.com/v1` | `hunyuan-embedding` | 1024 |
+| Custom | manual entry | manual entry | custom |
 
-## 📁 Project Structure
+Without an embedding provider, the system falls back to in-memory context and the main discussion flow still works.
 
-```
+## How To Use
+
+1. Configure at least one model provider.
+2. Create a new meeting.
+3. Choose the host style and add guests with names and stances.
+4. Enter the discussion topic.
+5. Review or revise the generated agenda.
+6. Let guests prepare and speak turn by turn.
+7. Pause, skip, call on a guest, or ask follow-up questions when needed.
+8. Download a summary or full conversation log.
+
+## Architecture
+
+```text
 multi-agent-chat/
 ├── backend/
-│   ├── main_v2.py          # FastAPI entry point (port 8001)
+│   ├── main_v2.py             # FastAPI entry point
 │   ├── core/
-│   │   ├── db.py           # SQLite persistence
-│   │   ├── meeting_engine.py # Meeting engine (agenda/speech/Q&A)
-│   │   └── model_adapter.py # Unified model adapter
-│   │   ├── schemas.py      # Data models
-│   │   └── prompts.py      # Prompt templates
+│   │   ├── db.py              # SQLite persistence
+│   │   ├── meeting_engine.py  # agenda, speech, Q&A, session flow
+│   │   └── model_adapter.py   # unified OpenAI-compatible model adapter
+│   ├── models/
+│   │   └── schemas.py         # data models
 │   └── utils/
-│       ├── search_tool.py  # Tavily web search
-│       └── vector_memory.py # Vector memory (ChromaDB)
+│       ├── prompts.py         # host and guest prompt templates
+│       ├── search_tool.py     # Tavily web search
+│       └── vector_memory.py   # optional vector memory
 ├── frontend/
-│   └── index.html          # Single-file SPA (Vue 3 CDN)
-└── locales/
-    ├── zh.json             # Chinese translations
-    └── en.json             # English translations
+│   ├── index.html             # Vue 3 single-file frontend
+│   └── locales/
+│       ├── en.json
+│       └── zh.json
+└── README.md
 ```
 
-## 🎮 How to Use
-
-1. **Configure Models** — Add at least one AI model from the top-right panel
-2. **New Meeting** — Choose host style → Add guests (name + stance) → Enter topic
-3. **Confirm Agenda** — Host generates discussion agenda, you can request changes
-4. **Guest Preparation** — Each guest thinks independently + searches the web
-5. **Roundtable Discussion** — Guests speak turn-by-turn via streaming, pause/skip/call anytime
-6. **Audience Q&A** — Free-form questions after agenda completes
-7. **Download Report** — Export summary or full conversation log
-
-## ⚙️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
-|-------|------------|
-| Backend | Python FastAPI + SSE + WebSocket + SQLite |
-| Frontend | Vue 3 (CDN) + Pure HTML/CSS |
-| AI | Unified OpenAI-compatible interface, 10+ model providers |
-| Search | Tavily API (optional) |
-| Vector | ChromaDB (optional, with memory fallback) |
+| --- | --- |
+| Backend | Python, FastAPI, SSE, WebSocket, SQLite |
+| Frontend | Vue 3 CDN, HTML, CSS |
+| AI Providers | OpenAI-compatible chat completions |
+| Search | Tavily API, optional |
+| Memory | ChromaDB/vector embeddings, optional |
 
-## 📜 License
+## Roadmap
 
-MIT
+- Add automated backend tests for meeting flow, model adapter behavior, and persistence.
+- Add a Docker Compose setup for one-command local startup.
+- Add GitHub Actions for linting and test verification.
+- Improve provider configuration validation and error messages.
+- Add issue templates and contribution guidance.
+- Split the large frontend file into maintainable modules.
+- Add a demo video or screenshots for the main workflow.
+- Harden secret handling and document local security practices.
+
+## Contributing
+
+Issues, ideas, and pull requests are welcome. The most useful contributions right now are:
+
+- installation fixes across macOS, Windows, and Linux
+- model provider compatibility improvements
+- clearer onboarding documentation
+- tests for backend meeting behavior
+- frontend maintainability improvements
+- examples of practical roundtable workflows
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

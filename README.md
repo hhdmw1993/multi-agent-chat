@@ -49,6 +49,27 @@ The current priority is to make the project easier to install, test, extend, and
 
 ## Quick Start
 
+### Docker Compose
+
+The easiest way to run Multi-Chat locally is Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+Then open:
+
+- Frontend: `http://localhost:8080`
+- Backend health check: `http://localhost:8001/health`
+
+The backend stores meeting history in a Docker volume named `multi-agent-chat_backend-data`, so local history survives container restarts.
+
+To stop the app:
+
+```bash
+docker compose down
+```
+
 ### Prerequisites
 
 - Python 3.11+

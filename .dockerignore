@@ -1,0 +1,15 @@
+.git
+.gitignore
+__pycache__
+*.py[cod]
+*.sqlite
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+.env
+backend/.env
+backend/meetings.db
+backend/meetings.db-shm
+backend/meetings.db-wal
+docs/

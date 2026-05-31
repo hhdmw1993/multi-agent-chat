@@ -6,7 +6,10 @@ import threading
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "..", "meetings.db")
+DB_PATH = os.environ.get(
+    "MULTI_CHAT_DB_PATH",
+    os.path.join(os.path.dirname(__file__), "..", "meetings.db"),
+)
 
 # 写操作锁：防止 SQLite 并发写入竞态
 _db_lock = threading.Lock()

@@ -186,7 +186,7 @@ async def upload_material(meeting_id: str, file: UploadFile = File(...)):
         "text": text[:8000]
     })
     # 上传后立即持久化 materials
-    rec = get_record(meeting_id)
+    rec = get_record(meeting_id, with_credentials=True)
     if rec:
         rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
         upsert_record(meeting_id, rec)
@@ -204,7 +204,7 @@ async def delete_material(meeting_id: str, idx: int):
     if idx < 0 or idx >= len(m.materials):
         raise HTTPException(status_code=404, detail="材料不存在")
     removed = m.materials.pop(idx)
-    rec = get_record(meeting_id)
+    rec = get_record(meeting_id, with_credentials=True)
     if rec:
         rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
         upsert_record(meeting_id, rec)
@@ -219,7 +219,7 @@ async def inject_material(meeting_id: str, payload: dict):
         "filename": payload.get("name", "历史材料"),
         "text": payload.get("content", "")[:8000]
     })
-    rec = get_record(meeting_id)
+    rec = get_record(meeting_id, with_credentials=True)
     if rec:
         rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
         upsert_record(meeting_id, rec)
@@ -335,12 +335,12 @@ async def stream_discuss(meeting_id: str):
     async def generate():
         try:
             async for ev in engine.run_discussion():
-                yield _sse_format(ev)
                 # 进入观众互动或结束时，持久化一次
                 if ev.get("event") == "state_change":
                     state = ev["data"].get("state", "")
-                    if state in ("audience_qa", "ended"):
+                    if state in ("warmup", "free_talk", "audience_qa", "ended"):
                         upsert_record(meeting_id, _meeting_to_record(m))
+                yield _sse_format(ev)
         except Exception as e:
             logger.error(f"[discuss/stream] 讨论流程异常中断: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"讨论异常: {e}"}})
@@ -379,9 +379,8 @@ async def summarize_meeting(meeting_id: str):
         async for ev in engine._host_summary():
             yield _sse_format(ev)
         m.state = MeetingState.ENDED
-        yield _sse_format({"event": "state_change", "data": {"state": "ended"}})
-        # 总结完成后持久化（含 summary 内容）
         upsert_record(meeting_id, _meeting_to_record(m))
+        yield _sse_format({"event": "state_change", "data": {"state": "ended"}})
 
     return StreamingResponse(generate(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -448,7 +447,7 @@ def get_history(meeting_id: str):
 @app.delete("/history/{meeting_id}")
 def del_history(meeting_id: str):
     # 1. 删除前先获取 embedding 配置（用于同步清理 ChromaDB）
-    record = get_record(meeting_id)
+    record = get_record(meeting_id, with_credentials=True)
     if record:
         emb_cfg = record.get("embedding_config")
         try:
@@ -481,7 +480,7 @@ def save_meeting_now(meeting_id: str):
 async def resume_meeting(meeting_id: str):
     """SSE：从DB恢复会谈，从上次最后一条完整发言后接着跑"""
     # 1. 从DB读出历史记录
-    record = get_record(meeting_id)
+    record = get_record(meeting_id, with_credentials=True)
     if not record:
         raise HTTPException(404, "历史记录不存在")
 
@@ -553,34 +552,28 @@ async def resume_meeting(meeting_id: str):
                     yield _sse_format({"event": "agenda", "data": meeting.agenda.dict()})
                     return  # 等用户确认
 
-            # ── 状态分支 B：暖场阶段中断 ──
-            has_section_msgs = any(
-                m.section_idx is not None and m.section_idx >= 0
-                for m in meeting.history
-            )
-            if not has_section_msgs and meeting.history:
-                logger.info("[resume] 暖场阶段中断，补跑暖场")
-                # 暖场接场发言
-                from utils.prompts import HOST_WARMUP_PROMPT
-                warmup_resume_prompt = (
-                    f"好，信号恢复了。我们刚才聊到了「{meeting.topic}」这个话题，"
-                    f"现在正式开始。{host.name}，请开始你的开场介绍。"
-                )
-                async for ev in engine._stream_speaker(
-                    host.id, host.name, SpeakerType.HOST, host.color, warmup_resume_prompt
-                ):
-                    yield _sse_format(ev)
-                
-                meeting.state = MeetingState.WARMUP
-                yield _sse_format(engine._state_event(MeetingState.WARMUP))
-                async for ev in engine._host_warmup():
-                    yield _sse_format(ev)
-                # 暖场完后走嘉宾准备流程
-                meeting.state = MeetingState.PREPARING_GUESTS
-                yield _sse_format(engine._state_event(MeetingState.PREPARING_GUESTS))
+            saved_state = meeting.state
+            if saved_state == MeetingState.GUESTS_PREPARING:
                 async for ev in engine.prepare_guests():
                     yield _sse_format(ev)
-                return  # 嘉宾准备完进入讨论
+                return
+            if saved_state == MeetingState.READY:
+                yield _sse_format(engine._state_event(MeetingState.READY))
+                return
+            if saved_state in (MeetingState.AUDIENCE_QA, MeetingState.ENDED):
+                yield _sse_format(engine._state_event(saved_state))
+                return
+            if saved_state == MeetingState.SUMMARY:
+                if not meeting.report:
+                    async for ev in engine._host_summary():
+                        yield _sse_format(ev)
+                meeting.state = MeetingState.ENDED
+                _auto_save()
+                yield _sse_format(engine._state_event(meeting.state))
+                return
+            if saved_state == MeetingState.WARMUP and not meeting.history:
+                async for ev in engine._host_warmup():
+                    yield _sse_format(ev)
 
             # ── 状态分支 C：板块讨论中中断 → 用原有板块恢复逻辑 ──
             # 主持人发表"复电接场"发言
@@ -591,7 +584,7 @@ async def resume_meeting(meeting_id: str):
                 agenda=_fmt_agenda(meeting.agenda)
             )
             async for ev in engine._stream_speaker(
-                host.id, host.name, SpeakerType.HOST, host.color, resume_prompt
+                host.id, host.name, SpeakerType.HOST, host.color, resume_prompt, section_idx=-1, phase="resume"
             ):
                 yield _sse_format(ev)
 
@@ -606,14 +599,16 @@ async def resume_meeting(meeting_id: str):
                     host_spoken_in_section = any(m.speaker_type == SpeakerType.HOST for m in section_msgs)
 
                     all_guests_done = len(guest_spoken) >= n_guests
-                    host_msg_count = sum(1 for m in section_msgs if m.speaker_type == SpeakerType.HOST)
-                    total_content_len = sum(len(m.content) for m in section_msgs)
-
-                    has_wrapup = (
-                        all_guests_done and host_msg_count >= 2 and total_content_len > 200
-                    )
-
-                    if has_wrapup:
+                    # Legacy records have no phase tag. In their normal turn order
+                    # a host reply after the final guest is the wrap-up.
+                    last_guest = max((n for n, m in enumerate(section_msgs)
+                                      if m.speaker_type == SpeakerType.GUEST), default=-1)
+                    legacy_wrapup = all_guests_done and any(
+                        m.phase is None and m.speaker_type == SpeakerType.HOST
+                        for m in section_msgs[last_guest + 1:])
+                    has_wrapup = any(m.phase == "wrapup" for m in section_msgs) or legacy_wrapup
+                    advanced = any(m.section_idx is not None and m.section_idx > i for m in meeting.history)
+                    if has_wrapup or advanced or saved_state == MeetingState.FREE_TALK:
                         section_states[i] = "COMPLETED"
                     elif all_guests_done:
                         section_states[i] = "NEED_WRAPUP"
@@ -627,7 +622,7 @@ async def resume_meeting(meeting_id: str):
                     logger.info(
                         f"[resume] 板块[{i}] '{meeting.agenda.sections[i].title}' → "
                         f"{section_states[i]} | guests={len(guest_spoken)}/{n_guests} "
-                        f"host_msgs={host_msg_count} content_len={total_content_len}"
+                        f"wrapup={has_wrapup}"
                     )
 
             # 输出被跳过的已完成板块
@@ -663,32 +658,35 @@ async def resume_meeting(meeting_id: str):
                     ):
                         yield _sse_format(ev)
 
+                    engine._skip_section = False
                     first_resume_section = False
                     while engine._paused:
                         await asyncio.sleep(0.5)
 
             # 自由讨论补跑
-            all_sections_done = all(
-                s == "COMPLETED" for s in section_states.values()
-            ) if section_states else False
-            has_free_talk = any(
-                m.section_idx is None or m.section_idx < 0
-                for m in meeting.history if m.speaker_type == SpeakerType.GUEST
-            )
-            if all_sections_done and not has_free_talk:
-                logger.info("[resume] 所有板块完成，补跑自由讨论")
-                meeting.state = MeetingState.FREE_TALK
-                yield _sse_format(engine._state_event(MeetingState.FREE_TALK))
-                async for ev in engine._free_talk():
-                    yield _sse_format(ev)
+            spoken = {m.speaker_id for m in meeting.history
+                      if m.phase == "free_talk" and m.speaker_type == SpeakerType.GUEST}
+            if saved_state == MeetingState.FREE_TALK and meeting.agenda:
+                # Old free-talk replies were saved against the last section.
+                last_idx = len(meeting.agenda.sections) - 1
+                for msg in reversed(meeting.history):
+                    if msg.phase in ("resume", "free_talk"):
+                        continue
+                    if msg.phase or msg.section_idx != last_idx or msg.speaker_type != SpeakerType.GUEST:
+                        break
+                    spoken.add(msg.speaker_id)
+            meeting.state = MeetingState.FREE_TALK
+            yield _sse_format(engine._state_event(meeting.state))
+            async for ev in engine._free_talk(spoken):
+                yield _sse_format(ev)
 
             # 进入观众互动
             meeting.state = MeetingState.AUDIENCE_QA
+            upsert_record(meeting_id, _meeting_to_record(meeting))
             yield _sse_format(engine._state_event(MeetingState.AUDIENCE_QA))
             yield _sse_format({"event": "audience_qa_start", "data": {
                 "msg": "议程已完成，进入观众互动环节。"
             }})
-            upsert_record(meeting_id, _meeting_to_record(meeting))
 
         except Exception as e:
             logger.error(f"[resume/stream] 续跑流程异常中断: {e}", exc_info=True)
@@ -771,6 +769,7 @@ def _meeting_to_record(m: Meeting) -> dict:
         ],
         "history": [
             {
+                "id": msg.id, "phase": msg.phase,
                 "speaker_id": msg.speaker_id,
                 "speaker_name": msg.speaker_name,
                 "speaker_type": msg.speaker_type.value if hasattr(msg.speaker_type, "value") else msg.speaker_type,
@@ -856,6 +855,9 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
         host=host,
         guests=guests,
         state=target_state,
+        discussion_title=record.get("discussion_title"),
+        topic_content=record.get("topic_content"),
+        **({"created_at": record["created_at"]} if record.get("created_at") else {}),
         tavily_key=record.get("tavily_key", ""),
         embedding_config=record.get("embedding_config"),
         host_style=record.get("host_style", "neutral"),
@@ -881,6 +883,8 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
             speaker_type=st,
             content=h.get("content", ""),
             color=h.get("color", "#888"),
+            phase=h.get("phase"),
+            **{k: h[k] for k in ("timestamp", "id") if h.get(k)},
             section_idx=h.get("section_idx", None)
         ))
 
@@ -926,7 +930,7 @@ def _register_model_configs(meeting_id: str, record: dict):
 
 def _restore_meeting_from_db(meeting_id: str) -> bool:
     """尝试从DB历史记录恢复会议到内存。成功返回True，失败返回False"""
-    record = get_record(meeting_id)
+    record = get_record(meeting_id, with_credentials=True)
     if not record:
         return False
 

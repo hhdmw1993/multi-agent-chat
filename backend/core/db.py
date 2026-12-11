@@ -3,6 +3,9 @@ import json
 import sqlite3
 import os
 import threading
+from contextlib import closing
+from pathlib import Path
+from cryptography.fernet import Fernet
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
@@ -20,7 +23,80 @@ def get_conn():
     conn.row_factory = sqlite3.Row
     # WAL 模式：允许并发读写，减少 "database is locked" 错误
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA secure_delete=ON")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def _cipher(conn):
+    path = Path(os.environ.get("MULTI_CHAT_KEY_FILE", DB_PATH + ".key"))
+    if not path.exists():
+        if conn.execute("SELECT 1 FROM meeting_credentials LIMIT 1").fetchone():
+            raise RuntimeError("会议密钥文件缺失，请从备份恢复")
+        # Called inside a SQLite write transaction when creating the first key.
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as out:
+            out.write(Fernet.generate_key())
+            out.flush()
+            os.fsync(out.fileno())
+    return Fernet(path.read_bytes())
+
+
+def _separate_credentials(data):
+    """Copy only configuration containers. Never mutate the live meeting."""
+    clean = dict(data)
+    secrets = {}
+    def config(value, slot):
+        if not value:
+            return value
+        public = dict(value)
+        private = {k: public.pop(k) for k in ("apiKey", "api_key") if k in public}
+        if any(private.values()):
+            secrets[slot] = private
+        return public
+
+    def role(value, slot):
+        result = dict(value)
+        if "model_config" in result:
+            result["model_config"] = config(result["model_config"], slot)
+        return result
+
+    clean["host_config"] = role(data["host_config"], "host")
+    clean["guests_config"] = [role(g, f"guest:{i}") for i, g in enumerate(data["guests_config"])]
+    clean["embedding_config"] = config(data.get("embedding_config"), "embedding")
+    if clean.pop("tavily_key", None):
+        secrets["tavily"] = data["tavily_key"]
+    return clean, secrets
+
+
+def _store_credentials(conn, meeting_id, secrets):
+    if secrets:
+        token = _cipher(conn).encrypt(json.dumps(secrets).encode())
+        conn.execute("INSERT OR REPLACE INTO meeting_credentials VALUES (?, ?)", (meeting_id, token))
+    else:
+        conn.execute("DELETE FROM meeting_credentials WHERE meeting_id=?", (meeting_id,))
+
+
+def _migrate_credentials(conn):
+    conn.execute("BEGIN IMMEDIATE")
+    conn.execute("""CREATE TABLE IF NOT EXISTS meeting_credentials (
+        meeting_id TEXT PRIMARY KEY REFERENCES meeting_records(id) ON DELETE CASCADE,
+        ciphertext BLOB NOT NULL)""")
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        return
+    for row in conn.execute("SELECT * FROM meeting_records"):
+        record = _row_to_dict(row)
+        clean, secrets = _separate_credentials(record)
+        _store_credentials(conn, row["id"], secrets)
+        summary = record.get("summary")
+        history = record.get("history") or []
+        if not summary and record["state"] == "ended" and history and history[-1].get("speaker_type") == "host":
+            summary = history[-1]["content"]
+        conn.execute("""UPDATE meeting_records SET host_config=?, guests_config=?,
+            embedding_config=?, tavily_key=NULL, summary=? WHERE id=?""", (
+            json.dumps(clean["host_config"]), json.dumps(clean["guests_config"]),
+            json.dumps(clean["embedding_config"]) if clean["embedding_config"] else None,
+            summary, row["id"]))
+    conn.execute("PRAGMA user_version=1")
 
 
 def init_db():
@@ -77,13 +153,15 @@ def init_db():
     except Exception:
         pass
     conn.commit()
-    conn.close()
+    with closing(conn), conn:
+        _migrate_credentials(conn)
 
 
 def upsert_record(meeting_id: str, data: dict):
     """插入或更新会谈记录"""
-    with _db_lock:
-        conn = get_conn()
+    data, secrets = _separate_credentials(data)
+    with _db_lock, closing(get_conn()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
         now = datetime.now().isoformat()
         existing = conn.execute("SELECT id FROM meeting_records WHERE id=?", (meeting_id,)).fetchone()
         materials_json = json.dumps(data.get("materials") or [], ensure_ascii=False)
@@ -129,17 +207,30 @@ def upsert_record(meeting_id: str, data: dict):
                 data.get("topic_content"),
                 data.get("created_at", now), now
             ))
-        conn.commit()
-        conn.close()
+        _store_credentials(conn, meeting_id, secrets)
 
 
-def get_record(meeting_id: str) -> Optional[dict]:
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM meeting_records WHERE id=?", (meeting_id,)).fetchone()
-    conn.close()
-    if not row:
-        return None
-    return _row_to_dict(row)
+def get_record(meeting_id: str, *, with_credentials=False) -> Optional[dict]:
+    with closing(get_conn()) as conn, conn:
+        conn.execute("BEGIN")
+        row = conn.execute("SELECT * FROM meeting_records WHERE id=?", (meeting_id,)).fetchone()
+        if not row:
+            return None
+        record = _row_to_dict(row)
+        if not with_credentials:
+            return record
+        row = conn.execute("SELECT ciphertext FROM meeting_credentials WHERE meeting_id=?", (meeting_id,)).fetchone()
+        if row:
+            keys = json.loads(_cipher(conn).decrypt(row[0]))
+            for i, guest in enumerate(record["guests_config"]):
+                if f"guest:{i}" in keys:
+                    guest["model_config"].update(keys[f"guest:{i}"])
+            if "host" in keys:
+                record["host_config"]["model_config"].update(keys["host"])
+            if "embedding" in keys:
+                record["embedding_config"] = {**(record["embedding_config"] or {}), **keys["embedding"]}
+            record["tavily_key"] = keys.get("tavily")
+        return record
 
 
 def list_records(limit: int = 50) -> List[dict]:

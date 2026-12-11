@@ -76,6 +76,10 @@ docker compose down
 - A modern browser such as Chrome, Edge, or Safari
 - At least one API key for an OpenAI-compatible model provider, or a local Ollama model
 
+### Meeting credentials and backups
+
+The backend keeps provider and search keys encrypted separately from meeting history. On first startup after upgrading, it migrates existing records in one database transaction. The encryption key defaults to a file beside the SQLite database (for example, `/data/meetings.db.key` in Docker). Set `MULTI_CHAT_KEY_FILE` to choose another persistent, backend-only path. Back up this key securely along with the database to retain the ability to resume meetings. Backups made before the migration may contain plaintext credentials.
+
 ### Start Backend
 
 ```bash

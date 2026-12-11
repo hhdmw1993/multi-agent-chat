@@ -79,6 +79,7 @@ class Message(BaseModel):
     speaker_type: SpeakerType
     content: str
     timestamp: datetime = Field(default_factory=datetime.now)
+    phase: Optional[str] = None
     section_id: Optional[str] = None
     section_idx: Optional[int] = None   # 所属板块索引，用于续跑断点定位
     color: Optional[str] = None

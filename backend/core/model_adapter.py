@@ -1,7 +1,7 @@
 """模型适配器 - 统一封装多平台 LLM 调用，支持流式/非流式"""
 import asyncio
 import json
-import time
+from contextlib import AsyncExitStack
 import httpx
 from typing import AsyncGenerator, List, Dict
 
@@ -42,26 +42,34 @@ async def stream_chat(
         connect=CONNECT_TIMEOUT, read=TOTAL_TIMEOUT,
         write=TOTAL_TIMEOUT, pool=TOTAL_TIMEOUT
     )) as client:
-        async with client.stream(
-            "POST", f"{base_url}/chat/completions",
-            headers=headers, json=payload
-        ) as resp:
+        loop = asyncio.get_running_loop()
+        total_deadline = loop.time() + TOTAL_TIMEOUT
+        deadline = loop.time() + FIRST_TOKEN_TIMEOUT
+        async with AsyncExitStack() as stack:
+            stream = client.stream("POST", f"{base_url}/chat/completions",
+                                   headers=headers, json=payload)
+            try:
+                resp = await asyncio.wait_for(stack.enter_async_context(stream),
+                                              min(deadline, total_deadline) - loop.time())
+            except asyncio.TimeoutError as exc:
+                raise TimeoutError(f"首token超时({FIRST_TOKEN_TIMEOUT}s)：模型{model}无响应") from exc
             if resp.status_code != 200:
-                body = await resp.aread()
+                body = await asyncio.wait_for(resp.aread(), total_deadline - loop.time())
                 raise Exception(f"API错误 [{resp.status_code}]: {body.decode()[:300]}")
-            
+
             got_first_token = False
-            last_token_time = time.monotonic()
-            
-            async for line in resp.aiter_lines():
-                # 首token超时检查
-                if not got_first_token and (time.monotonic() - last_token_time > FIRST_TOKEN_TIMEOUT):
-                    raise TimeoutError(f"首token超时({FIRST_TOKEN_TIMEOUT}s)：模型{model}无响应，请检查API服务是否正常")
-                
-                # 间token超时检查（已有数据后）
-                if got_first_token and (time.monotonic() - last_token_time > INTER_TOKEN_TIMEOUT):
-                    raise TimeoutError(f"间token超时({INTER_TOKEN_TIMEOUT}s)：模型响应中断")
-                
+            lines = resp.aiter_lines().__aiter__()
+            while True:
+                try:
+                    line = await asyncio.wait_for(lines.__anext__(), min(deadline, total_deadline) - loop.time())
+                except StopAsyncIteration:
+                    break
+                except asyncio.TimeoutError as exc:
+                    if total_deadline <= deadline:
+                        raise TimeoutError(f"模型请求超过总时限({TOTAL_TIMEOUT}s)") from exc
+                    reason = "间token超时" if got_first_token else "首token超时"
+                    raise TimeoutError(f"{reason}：模型{model}无响应") from exc
+
                 if line.startswith("data: "):
                     data = line[6:]
                     if data == "[DONE]":
@@ -71,9 +79,9 @@ async def stream_chat(
                         delta = obj["choices"][0]["delta"].get("content", "")
                         if delta:
                             got_first_token = True
-                            last_token_time = time.monotonic()
+                            deadline = loop.time() + INTER_TOKEN_TIMEOUT
                             yield delta
-                    except Exception:
+                    except (ValueError, KeyError, IndexError, TypeError):
                         continue
             
             # 流结束后仍未拿到首token

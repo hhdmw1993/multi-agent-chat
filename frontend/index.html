@@ -2721,7 +2721,8 @@ createApp({
                 section: (curSectionIdx >= 0 && curSectionIdx < sectionTitles.length) ? sectionTitles[curSectionIdx] : '',
               });
             }
-            if (record.summary) {
+            summaryContent.value = record.summary || '';
+            if (record.summary && loaded.at(-1)?.content !== record.summary) {
               loaded.push({
                 id: 'summary_hist', type: 'agent', speakerId: 'system',
                 speakerName: '会议总结', speakerType: 'system', isHost: false,
@@ -3609,8 +3610,7 @@ createApp({
       }
       messages.value = loaded;
 
-      if (record.summary) {
-        summaryContent.value = record.summary;
+      if (record.summary && loaded.at(-1)?.content !== record.summary) {
         messages.value.push({
           id: 'summary_hist',
           type: 'message',

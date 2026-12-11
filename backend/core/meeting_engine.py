@@ -320,11 +320,9 @@ class MeetingEngine:
                     spoken_in_section.add(m.speaker_id)
 
         # ── 根据恢复状态决定引入方式（所有未完成状态都需要衔接语） ──
-        if resume_state == "NEED_WRAPUP":
-            pass  # 只补收尾
-        elif resume_state == "COMPLETED":
-            pass  # 调用方已跳过
-        else:
+        if resume_state == "COMPLETED":
+            return
+        if resume_state != "NEED_WRAPUP":
             style_inj = get_style_injection(self.meeting.host_style or "neutral")
 
             if resume_state == "NOT_STARTED" and is_resuming:
@@ -366,27 +364,11 @@ class MeetingEngine:
 
         # ── 嘉宾轮流发言（NEED_WRAPUP 跳过） ──
         if resume_state != "NEED_WRAPUP":
-            for idx, guest in enumerate(guests):
-                if self._skip_section:
-                    break
-
-                # 续跑模式：跳过本 section 已发言的嘉宾
-                if skip_spoken_guests and guest.id in spoken_in_section:
-                    continue
-
-                # 检查是否有点名
-                target = self._call_guest
-                if target and target != guest.id:
-                    # 找到被点名的嘉宾插队
-                    named = next((g for g in guests if g.id == target), None)
-                    if named:
-                        self._call_guest = None
-                        instruction = self._custom_instruction or f'请你就「{section.title}」发表观点。'
-                        self._custom_instruction = None
-                        async for ev in self._guest_speak(named, section, instruction):
-                            yield ev
-                        continue
-
+            pending = [g for g in guests if g.id not in spoken_in_section]
+            while pending and not self._skip_section:
+                # Move the named guest's remaining turn forward.
+                target = next((i for i, g in enumerate(pending) if g.id == self._call_guest), 0)
+                guest = pending.pop(target)
                 self._call_guest = None
                 instruction = self._custom_instruction or f'请就「{section.title}」这个板块发表你的观点。'
                 self._custom_instruction = None
@@ -395,8 +377,8 @@ class MeetingEngine:
                     yield ev
 
                 # 主持人过渡（非最后一个嘉宾）— 使用向量记忆增强版
-                if idx < len(guests) - 1 and not self._skip_section:
-                    next_guest = guests[idx + 1]
+                if pending and not self._skip_section:
+                    next_guest = pending[0]
                     recent = self._recent_history(8)
                     style = self.meeting.host_style or "neutral"
 
@@ -437,8 +419,8 @@ class MeetingEngine:
                             recent_history=recent,
                             next_guest=next_guest.name,
                             next_guest_profile=next_guest.system_prompt[:300],
-                            spoke_count=idx + 1,
-                            remaining_count=len(guests) - idx - 1
+                            spoke_count=len(guests) - len(pending),
+                            remaining_count=len(pending)
                         )
 
                     async for ev in self._stream_speaker("host", self.meeting.host.name, SpeakerType.HOST, self.meeting.host.color, transition_prompt):
@@ -446,8 +428,7 @@ class MeetingEngine:
 
         # ── 板块收尾过渡：所有嘉宾说完后，主持人做小结并引出下一板块 ──
         # 正常流程或 NEED_WRAPUP 恢复状态下都执行收尾
-        should_wrapup = (resume_state == "NEED_WRAPUP") or (not self._skip_section and not skip_spoken_guests)
-        if should_wrapup:
+        if not self._skip_section and resume_state != "COMPLETED":
             async for ev in self._emit_section_wrapup(section):
                 yield ev
 
@@ -469,7 +450,7 @@ class MeetingEngine:
             recent_history=recent,
         ) + get_style_injection(style)
 
-        async for ev in self._stream_speaker("host", self.meeting.host.name, SpeakerType.HOST, self.meeting.host.color, wrapup_prompt):
+        async for ev in self._stream_speaker("host", self.meeting.host.name, SpeakerType.HOST, self.meeting.host.color, wrapup_prompt, phase="wrapup"):
             yield ev
 
     async def _search_for_guest(self, guest: GuestRole):
@@ -494,11 +475,13 @@ class MeetingEngine:
         except Exception as e:
             logger.warning(f"嘉宾{guest.name}个性化搜索失败: {e}")
 
-    async def _free_talk(self) -> AsyncGenerator[dict, None]:
+    async def _free_talk(self, spoken=()) -> AsyncGenerator[dict, None]:
         """自由讨论：每位嘉宾对其他人的观点做一次回应"""
         for guest in self.meeting.guests:
             if self._skip_section:
                 break
+            if guest.id in spoken:
+                continue
             instruction = "请对其他嘉宾的观点做一次简短回应，可以赞同、反驳或补充。"
             async for ev in self._guest_speak(guest, None, instruction):
                 yield ev
@@ -636,7 +619,7 @@ class MeetingEngine:
         self, speaker_id: str, speaker_name: str,
         speaker_type: SpeakerType, color: str,
         prompt: str, messages: list = None,
-        section_idx: int = None
+        section_idx: int = None, phase: str = None
     ) -> AsyncGenerator[dict, None]:
         if messages is None:
             messages = [{"role": "user", "content": prompt}]
@@ -647,7 +630,6 @@ class MeetingEngine:
         yield self._msg_start_event(speaker_id, speaker_name, speaker_type, color, msg_id=msg_uuid)
         try:
             # 首token超时保护：30秒内必须有数据，否则中断
-            first_token_timeout = asyncio.get_event_loop().time() + 30
             got_first_token = False
             async for chunk in stream_chat(cfg, messages):
                 # 跳过检测：用户点了跳过，立即中断当前发言
@@ -672,7 +654,6 @@ class MeetingEngine:
             err_msg = f"[发言中断: {e}]"
             full_text += err_msg
             yield {"event": "token", "data": {"id": msg_uuid, "speaker_id": speaker_id, "token": err_msg}}
-        yield self._msg_end_event(speaker_id, msg_id=msg_uuid)
 
         # 清理控制标记后再存入历史
         clean_text = full_text.replace('[NEED_REGENERATE]', '')
@@ -702,9 +683,13 @@ class MeetingEngine:
             speaker_type=speaker_type,
             content=clean_text,
             color=color,
-            section_idx=section_idx if section_idx is not None else self.meeting.current_section_index
+            phase=phase or self.meeting.state.value,
+            section_idx=(section_idx if section_idx is not None else
+                         self.meeting.current_section_index if self.meeting.state == MeetingState.SECTION else -1)
         )
         self.meeting.history.append(msg)
+        if msg.phase == "summary":
+            self.meeting.report = msg.content
 
         # 向量化存储：将发言存入向量库（含完整元数据：timestamp/section_idx/round/emotion/stance）
         if self.vector_memory.is_ready and full_text:
@@ -726,6 +711,8 @@ class MeetingEngine:
         # 每条发言结束后触发自动持久化回调
         if self._on_message_saved:
             self._on_message_saved()
+
+        yield self._msg_end_event(speaker_id, msg_id=msg_uuid)
 
         # 发言结束后检查暂停（发言级别，不打断mid-token）
         if self._paused:

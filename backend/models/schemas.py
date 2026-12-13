@@ -80,6 +80,10 @@ class Message(BaseModel):
     content: str
     timestamp: datetime = Field(default_factory=datetime.now)
     phase: Optional[str] = None
+    quote_id: Optional[str] = None
+    target: Optional[str] = None
+    status: Optional[str] = None
+    reply_to: Optional[str] = None
     section_id: Optional[str] = None
     section_idx: Optional[int] = None   # 所属板块索引，用于续跑断点定位
     color: Optional[str] = None
@@ -90,7 +94,7 @@ class Message(BaseModel):
 class Meeting(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     topic: str
-    materials: List[str] = []
+    materials: List[dict] = Field(default_factory=list)
     agenda: Optional[Agenda] = None
     host: HostRole
     guests: List[GuestRole]
@@ -112,13 +116,20 @@ class Meeting(BaseModel):
 class CreateMeetingRequest(BaseModel):
     topic: str
     discussion_title: Optional[str] = None  # 讨论话题标题（短标题，用于历史卡片显示）
-    materials: Optional[List[str]] = []
+    materials: Optional[List[str | dict]] = Field(default_factory=list)
     duration_minutes: int = 60
     tavily_key: Optional[str] = None
     embedding_config: Optional[Dict[str, Any]] = None # Embedding 模型配置
     host_style: Optional[str] = 'neutral'             # 主持风格
     host: Dict[str, Any]
     guests: List[Dict[str, Any]]
+
+class FollowUpRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    target: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=2000)
+    quote_id: Optional[str] = None
+
 
 class AgendaFeedbackRequest(BaseModel):
     meeting_id: str

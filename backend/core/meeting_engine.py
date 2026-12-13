@@ -102,7 +102,9 @@ class MeetingEngine:
                 sections=sections
             )
             self.meeting.state = MeetingState.AGENDA_CONFIRMING
-            yield {"event": "agenda", "data": self.meeting.agenda.dict()}
+            if self._on_message_saved:
+                self._on_message_saved()
+            yield {"event": "agenda", "data": self.meeting.agenda.model_dump()}
             yield self._state_event(MeetingState.AGENDA_CONFIRMING)
         except Exception as e:
             yield {"event": "error", "data": {"msg": f"议程解析失败: {e}", "raw": full_text}}
@@ -137,7 +139,9 @@ class MeetingEngine:
                 sections=sections
             )
             self.meeting.state = MeetingState.AGENDA_CONFIRMING
-            yield {"event": "agenda", "data": self.meeting.agenda.dict()}
+            if self._on_message_saved:
+                self._on_message_saved()
+            yield {"event": "agenda", "data": self.meeting.agenda.model_dump()}
             yield self._state_event(MeetingState.AGENDA_CONFIRMING)
         except Exception as e:
             yield {"event": "error", "data": {"msg": f"议程解析失败: {e}"}}
@@ -195,6 +199,8 @@ class MeetingEngine:
     async def prepare_guests(self) -> AsyncGenerator[dict, None]:
         """并发让所有嘉宾准备论点（含个性化联网搜索）"""
         self.meeting.state = MeetingState.GUESTS_PREPARING
+        if self._on_message_saved:
+            self._on_message_saved()
         yield self._state_event(MeetingState.GUESTS_PREPARING)
 
         # 通用搜索：以话题为关键词搜一轮，作为公共背景材料
@@ -233,6 +239,8 @@ class MeetingEngine:
             await asyncio.gather(*[self._search_for_guest(g) for g in self.meeting.guests])
 
         self.meeting.state = MeetingState.READY
+        if self._on_message_saved:
+            self._on_message_saved()
         yield self._state_event(MeetingState.READY)
         yield {"event": "guests_ready", "data": {
             g.id: g.prepared_arguments for g in self.meeting.guests
@@ -254,7 +262,7 @@ class MeetingEngine:
         for i, section in enumerate(self.meeting.agenda.sections):
             self.meeting.current_section_index = i
             self.meeting.state = MeetingState.SECTION
-            yield {"event": "section_start", "data": {"index": i, "section": section.dict()}}
+            yield {"event": "section_start", "data": {"index": i, "section": section.model_dump()}}
             yield self._state_event(MeetingState.SECTION)
 
             async for ev in self._run_section(section):
@@ -271,6 +279,10 @@ class MeetingEngine:
         self.meeting.state = MeetingState.FREE_TALK
         yield self._state_event(MeetingState.FREE_TALK)
         async for ev in self._free_talk():
+            yield ev
+
+        self._skip_section = False
+        async for ev in self.answer_followups():
             yield ev
 
         # 进入观众互动环节，等待用户提问
@@ -608,6 +620,7 @@ class MeetingEngine:
                 )
                 if vector_ctx:
                     prompt += f"\n\n{vector_ctx}"
+        prompt += f"\n本轮具体要求：{instruction}"
         messages = [
             {"role": "system", "content": guest.system_prompt},
             {"role": "user", "content": prompt}
@@ -615,11 +628,47 @@ class MeetingEngine:
         async for ev in self._stream_speaker(guest.id, guest.name, SpeakerType.GUEST, guest.color, None, messages=messages):
             yield ev
 
+    @staticmethod
+    def followup_data(question: Message) -> dict:
+        return {
+            "id": question.id, "target": question.target, "quote_id": question.quote_id,
+            "question": question.content, "status": question.status,
+        }
+
+    async def answer_followups(self) -> AsyncGenerator[dict, None]:
+        """Run extra turns at a speech boundary, independent of the agenda queue."""
+        while True:
+            question = next((m for m in self.meeting.history
+                             if m.phase == "followup" and m.status == "queued"), None)
+            if question is None:
+                return
+            while self._paused:
+                await asyncio.sleep(0.1)
+            guest = next(g for g in self.meeting.guests if g.id == question.target)
+            quote = next((m for m in self.meeting.history if m.id == question.quote_id), None)
+            context = f"引用{quote.speaker_name}的原话：{quote.content}" if quote else ""
+            messages = [
+                {"role": "system", "content": guest.system_prompt},
+                {"role": "user", "content": (
+                    f"议题：{self.meeting.topic}\n近期讨论：{self._recent_history(6)}\n"
+                    f"{context}\n请以{guest.name}的身份直接回答以下现场追问，"
+                    "说明依据与不确定之处。\n" + question.content
+                )},
+            ]
+            yield {"event": "followup", "data": {**self.followup_data(question), "status": "answering"}}
+            # Keep it queued on disk until the answer and its status can be saved together.
+            async for ev in self._stream_speaker(
+                guest.id, guest.name, SpeakerType.GUEST, guest.color, None,
+                messages=messages, section_idx=-1, phase="followup_answer", question=question,
+            ):
+                yield ev
+            yield {"event": "followup", "data": self.followup_data(question)}
+
     async def _stream_speaker(
         self, speaker_id: str, speaker_name: str,
         speaker_type: SpeakerType, color: str,
         prompt: str, messages: list = None,
-        section_idx: int = None, phase: str = None
+        section_idx: int = None, phase: str = None, question: Message = None
     ) -> AsyncGenerator[dict, None]:
         if messages is None:
             messages = [{"role": "user", "content": prompt}]
@@ -627,33 +676,23 @@ class MeetingEngine:
         full_text = ""
         msg_uuid = str(uuid.uuid4())
 
-        yield self._msg_start_event(speaker_id, speaker_name, speaker_type, color, msg_id=msg_uuid)
+        start = self._msg_start_event(speaker_id, speaker_name, speaker_type, color, msg_id=msg_uuid)
+        if question:
+            start["data"]["reply_to"] = question.id
+        yield start
+        failed = False
         try:
-            # 首token超时保护：30秒内必须有数据，否则中断
-            got_first_token = False
             async for chunk in stream_chat(cfg, messages):
-                # 跳过检测：用户点了跳过，立即中断当前发言
-                if self._skip_section:
-                    break
-                # 暂停检测：用户点了暂停，等待恢复
                 while self._paused:
                     await asyncio.sleep(0.3)
-                if not got_first_token:
-                    got_first_token = True
+                if self._skip_section and not question:
+                    failed = True
+                    break
                 full_text += chunk
                 yield {"event": "token", "data": {"id": msg_uuid, "speaker_id": speaker_id, "token": chunk}}
-            else:
-                # 正常结束（没有被break）
-                if not got_first_token and not full_text:
-                    logger.warning(f"[{speaker_name}] 首token超时(30s)，无任何输出")
-                    err_msg = "[响应超时，已自动跳过]"
-                    full_text += err_msg
-                    yield {"event": "token", "data": {"id": msg_uuid, "speaker_id": speaker_name, "token": err_msg}}
         except Exception as e:
             logger.error(f"{speaker_name} 发言失败: {e}")
-            err_msg = f"[发言中断: {e}]"
-            full_text += err_msg
-            yield {"event": "token", "data": {"id": msg_uuid, "speaker_id": speaker_id, "token": err_msg}}
+            failed = True
 
         # 清理控制标记后再存入历史
         clean_text = full_text.replace('[NEED_REGENERATE]', '')
@@ -662,22 +701,23 @@ class MeetingEngine:
         # ── LLM 重复词清洗（如"直接直接""等等等等""刚才刚才"）──
         clean_text = _dedup_repetitive_text(clean_text)
 
-        # ── 最短内容校验：模型偶尔返回极短无意义内容（如单个字母"I"）──
-        if len(clean_text) < 3:
-            logger.warning(
-                f"[{speaker_name}] 发言过短({len(clean_text)}字符): "
-                f"'{clean_text[:50]}'，已替换为占位符"
-            )
-            # 极短内容（<3字符）几乎一定是模型故障输出，
-            # 替换为有意义的提示，避免前端显示空白或单字母
-            clean_text = "[该条发言因模型输出异常而缺失]"
-
-        # ── 防护：如果清洗后为空字符串（极端情况）──
-        if not clean_text.strip():
-            clean_text = "[该条发言因模型输出异常而缺失]"
+        if failed or len(clean_text) < 3:
+            if question:
+                question.status = "failed"
+                if self._on_message_saved:
+                    self._on_message_saved()
+            end = self._msg_end_event(speaker_id, msg_id=msg_uuid)
+            end["data"]["failed"] = True
+            yield end
+            if not question and self.meeting.state in (MeetingState.SECTION, MeetingState.FREE_TALK):
+                async for event in self.answer_followups():
+                    yield event
+            return
 
         # 存入历史，带上 section_idx 便于续跑断点定位
         msg = Message(
+            id=msg_uuid,
+            reply_to=question.id if question else None,
             speaker_id=speaker_id,
             speaker_name=speaker_name,
             speaker_type=speaker_type,
@@ -688,6 +728,8 @@ class MeetingEngine:
                          self.meeting.current_section_index if self.meeting.state == MeetingState.SECTION else -1)
         )
         self.meeting.history.append(msg)
+        if question:
+            question.status = "answered"
         if msg.phase == "summary":
             self.meeting.report = msg.content
 
@@ -698,7 +740,7 @@ class MeetingEngine:
                 async def _store_async():
                     await self.vector_memory.add_message(
                         meeting_id=self.meeting.id,
-                        content=full_text,
+                        content=msg.content,
                         speaker=speaker_name,
                         section_id=str(self.meeting.current_section_index) if hasattr(self.meeting, 'current_section_index') else "",
                         section_idx=self.meeting.current_section_index if hasattr(self.meeting, 'current_section_index') else 0,
@@ -712,7 +754,9 @@ class MeetingEngine:
         if self._on_message_saved:
             self._on_message_saved()
 
-        yield self._msg_end_event(speaker_id, msg_id=msg_uuid)
+        end = self._msg_end_event(speaker_id, msg_id=msg_uuid)
+        end["data"]["content"] = msg.content
+        yield end
 
         # 发言结束后检查暂停（发言级别，不打断mid-token）
         if self._paused:
@@ -720,11 +764,15 @@ class MeetingEngine:
             while self._paused:
                 await asyncio.sleep(0.1)
 
+        if not question and self.meeting.state in (MeetingState.SECTION, MeetingState.FREE_TALK):
+            async for event in self.answer_followups():
+                yield event
+
     def _get_model_config(self, agent_id: str) -> dict:
         return self.model_configs.get(agent_id, self.model_configs.get("host", {}))
 
     def _recent_history(self, n: int = 5) -> str:
-        msgs = self.meeting.history[-n:] if len(self.meeting.history) >= n else self.meeting.history
+        msgs = [m for m in self.meeting.history if m.status not in ("queued", "failed")][-n:]
         return "\n".join(f"{m.speaker_name}：{m.content[:300]}" for m in msgs)
 
     def _last_message_of(self, speaker_id: str) -> str:

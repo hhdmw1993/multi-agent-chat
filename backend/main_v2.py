@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import uuid
+from contextlib import aclosing
 from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -14,14 +15,15 @@ from fastapi.responses import StreamingResponse
 from models.schemas import (
     Meeting, MeetingState, Message, SpeakerType,
     HostRole, GuestRole,
-    CreateMeetingRequest, AgendaFeedbackRequest,
+    CreateMeetingRequest, AgendaFeedbackRequest, FollowUpRequest,
     UserIntervention, StartMeetingRequest
 )
+from core import model_adapter
 from core.meeting_engine import MeetingEngine
 from core.db import upsert_record, get_record, list_records, delete_record
-from utils.file_parser import extract_text
+from utils.file_parser import extract_text, prepare_material
 
-app = FastAPI(title="AI 圆桌会议系统")
+app = FastAPI(title="AI 圆桌会议系统", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,6 +57,30 @@ def health():
 # ═══════════════════════════════════════
 # 服务配置测试 API
 # ═══════════════════════════════════════
+
+
+@app.post("/services/test-model")
+async def test_model_connection(req: dict):
+    """Use the same streaming request as the meeting and stop at the first reply."""
+    import httpx
+    try:
+        model_adapter.validate_model_config(req)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    try:
+        messages = [{"role": "user", "content": "Reply with OK."}]
+        async with aclosing(model_adapter.stream_chat(req, messages)) as stream:
+            async for token in stream:
+                if token.strip():
+                    return {"ok": True}
+        return {"ok": False, "error": "模型未返回有效内容"}
+    except httpx.HTTPStatusError as exc:
+        return {"ok": False, "error": f"模型服务返回 HTTP {exc.response.status_code}"}
+    except (httpx.TimeoutException, TimeoutError):
+        return {"ok": False, "error": "模型响应超时，请检查服务地址和模型名称"}
+    except (httpx.HTTPError, ValueError):
+        return {"ok": False, "error": "无法连接模型服务，请检查后端网络和服务地址"}
 
 
 @app.post("/services/test-embedding")
@@ -116,6 +142,22 @@ async def test_embedding_connection(req: dict):
 # 会议管理 REST API
 # ═══════════════════════════════════════
 
+def _role_model(role: dict, default: dict = None) -> dict:
+    config = role.get("model_config", default)
+    try:
+        if not isinstance(config, dict) or not config:
+            raise ValueError("请先选择模型")
+        if "platform" in config:
+            model_adapter.validate_model_config(config)
+        else:
+            # Older clients send provider-specific configs without a platform.
+            model_adapter.model_base_url(config)
+    except (ValueError, AttributeError) as exc:
+        name = role.get("name") or "主持人"
+        raise HTTPException(422, f"{name} 的模型配置无效（{exc}）") from exc
+    return config
+
+
 @app.post("/meetings")
 async def create_meeting(req: CreateMeetingRequest):
     """创建会议，传入议题、嘉宾配置、模型配置"""
@@ -140,10 +182,21 @@ async def create_meeting(req: CreateMeetingRequest):
         for g in req.guests
     ]
 
+    if any(not guest.id or guest.id in ("host", "user") for guest in guests) or len({g.id for g in guests}) != len(guests):
+        raise HTTPException(422, "请为每位嘉宾使用独立的编号")
+    host_config = _role_model(req.host)
+    model_configs = {host.id: host_config}
+    for guest, role in zip(guests, req.guests):
+        model_configs[guest.id] = _role_model(role, host_config)
+
+    try:
+        materials = [prepare_material(item) for item in req.materials or []]
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     meeting = Meeting(
         id=meeting_id,
         topic=req.topic,
-        materials=req.materials or [],
+        materials=materials,
         host=host,
         guests=guests,
         state=MeetingState.PREPARING,
@@ -155,45 +208,59 @@ async def create_meeting(req: CreateMeetingRequest):
     meeting.discussion_title = req.discussion_title
     meetings[meeting_id] = meeting
 
-    # 存模型配置
-    model_configs: Dict[str, dict] = {}
-    host_cfg = req.host.get("model_config", {})
-    model_configs["host"] = host_cfg
-    for g in req.guests:
-        model_configs[g.get("id", "")] = g.get("model_config", host_cfg)
     model_configs_store[meeting_id] = model_configs
 
-    # 立即持久化到 DB（state=preparing，先占坑）
-    upsert_record(meeting_id, _meeting_to_record(meeting))
+    try:
+        upsert_record(meeting_id, _meeting_to_record(meeting))
+    except Exception:
+        cleanup_meeting(meeting_id)
+        raise
 
     return {"meeting_id": meeting_id, "state": meeting.state}
 
 
-@app.post("/meetings/{meeting_id}/materials")
-async def upload_material(meeting_id: str, file: UploadFile = File(...)):
-    """上传背景材料文件，提取文本后存入会议"""
-    m = _get_meeting(meeting_id)
+async def _read_material(file: UploadFile):
     content = await file.read()
     try:
-        text = extract_text(file.filename, content)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not text.strip():
-        raise HTTPException(status_code=400, detail="文件内容为空，无法提取文本")
+        text = await asyncio.to_thread(extract_text, file.filename, content)
+        return prepare_material({"filename": file.filename, "text": text})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(400, "材料解析失败，请检查文件是否完整、是否加密") from exc
 
-    m.materials.append({
-        "filename": file.filename,
-        "text": text[:8000]
-    })
-    # 上传后立即持久化 materials
-    rec = get_record(meeting_id, with_credentials=True)
-    if rec:
-        rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
-        upsert_record(meeting_id, rec)
+
+def _material_record(item):
     return {
-        "filename": file.filename,
-        "chars": len(text),
-        "preview": text[:200]
+        "filename": item["filename"],
+        "content": item["text"],
+        "chars": item.get("chars", len(item["text"])),
+    }
+
+
+@app.post("/materials/preview")
+async def preview_material(file: UploadFile = File(...)):
+    """解析材料供用户确认，创建会谈时再与配置一起保存。"""
+    return _material_record(await _read_material(file))
+
+
+def _replace_materials(meeting: Meeting, items: list):
+    record = get_record(meeting.id, with_credentials=True)
+    if not record:
+        raise HTTPException(404, "会谈记录不存在")
+    record["materials"] = [_material_record(item) for item in items]
+    upsert_record(meeting.id, record)
+    meeting.materials = items
+
+
+@app.post("/meetings/{meeting_id}/materials")
+async def upload_material(meeting_id: str, file: UploadFile = File(...)):
+    m = _get_meeting(meeting_id)
+    item = await _read_material(file)
+    _replace_materials(m, [*m.materials, item])
+    return {
+        "filename": item["filename"], "chars": item["chars"],
+        "used_chars": len(item["text"]), "preview": item["text"][:200],
     }
 
 
@@ -203,11 +270,8 @@ async def delete_material(meeting_id: str, idx: int):
     m = _get_meeting(meeting_id)
     if idx < 0 or idx >= len(m.materials):
         raise HTTPException(status_code=404, detail="材料不存在")
-    removed = m.materials.pop(idx)
-    rec = get_record(meeting_id, with_credentials=True)
-    if rec:
-        rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
-        upsert_record(meeting_id, rec)
+    removed = m.materials[idx]
+    _replace_materials(m, m.materials[:idx] + m.materials[idx + 1:])
     return {"removed": removed["filename"]}
 
 
@@ -215,15 +279,12 @@ async def delete_material(meeting_id: str, idx: int):
 async def inject_material(meeting_id: str, payload: dict):
     """直接注入已提取的材料内容（历史复用）"""
     m = _get_meeting(meeting_id)
-    m.materials.append({
-        "filename": payload.get("name", "历史材料"),
-        "text": payload.get("content", "")[:8000]
-    })
-    rec = get_record(meeting_id, with_credentials=True)
-    if rec:
-        rec["materials"] = [{"name": item["filename"], "content": item["text"]} for item in m.materials]
-        upsert_record(meeting_id, rec)
-    return {"injected": payload.get("name")}
+    try:
+        item = prepare_material(payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _replace_materials(m, [*m.materials, item])
+    return {"injected": item["filename"], "chars": item["chars"], "used_chars": len(item["text"])}
 
 
 @app.get("/meetings/{meeting_id}")
@@ -233,7 +294,7 @@ async def get_meeting(meeting_id: str):
         "id": m.id,
         "topic": m.topic,
         "state": m.state,
-        "agenda": m.agenda.dict() if m.agenda else None,
+        "agenda": m.agenda.model_dump() if m.agenda else None,
         "current_section_index": m.current_section_index,
         "guests": [{"id": g.id, "name": g.name, "color": g.color} for g in m.guests],
         "report": m.report,
@@ -261,18 +322,45 @@ def _sse_format(event: dict) -> str:
     return f"event: {event['event']}\ndata: {json.dumps(event['data'], ensure_ascii=False, default=_default)}\n\n"
 
 
+# The engine is in-process. One active writer per meeting also protects against
+# a second tab rebuilding the engine while an existing stream is still running.
+_active_streams: set[str] = set()
+
+
+def _require_idle(meeting_id: str):
+    if meeting_id in _active_streams:
+        raise HTTPException(409, "当前会谈仍在生成内容，请等待本轮结束")
+
+
+def _meeting_stream(meeting_id: str, events):
+    _require_idle(meeting_id)
+    _active_streams.add(meeting_id)
+
+    async def stream():
+        try:
+            async with aclosing(events):
+                async for chunk in events:
+                    yield chunk
+        finally:
+            _active_streams.discard(meeting_id)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @app.get("/meetings/{meeting_id}/agenda/stream")
 async def stream_agenda(meeting_id: str):
     """SSE：生成议程"""
     engine = _get_or_create_engine(meeting_id)
-    m = meetings[meeting_id]
 
     async def generate():
-        async for ev in engine.generate_agenda():
-            yield _sse_format(ev)
+        try:
+            async for ev in engine.generate_agenda():
+                yield _sse_format(ev)
+        except Exception as exc:
+            yield _sse_format({"event": "error", "data": {"msg": f"议程生成失败: {exc}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
 
 
 @app.post("/meetings/{meeting_id}/agenda/feedback")
@@ -288,8 +376,7 @@ async def agenda_feedback(meeting_id: str, req: AgendaFeedbackRequest):
             logger.error(f"[agenda/feedback] 重新生成议程异常: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"议程生成失败: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
 
 
 @app.post("/meetings/{meeting_id}/host/chat")
@@ -305,8 +392,7 @@ async def host_chat(meeting_id: str, req: AgendaFeedbackRequest):
             logger.error(f"[host/chat] 主持人对话异常: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"对话异常: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
 
 
 @app.get("/meetings/{meeting_id}/prepare/stream")
@@ -322,8 +408,50 @@ async def stream_prepare(meeting_id: str):
             logger.error(f"[prepare/stream] 嘉宾准备异常: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"准备失败: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
+
+
+@app.post("/meetings/{meeting_id}/followups")
+async def queue_followup(meeting_id: str, req: FollowUpRequest):
+    """Record a live question before acknowledging it, including while paused."""
+    engine = _get_or_create_engine(meeting_id)
+    meeting = engine.meeting
+    question = req.question.strip()
+    if not question or not req.id.strip():
+        raise HTTPException(422, "追问内容和编号不能为空")
+    previous = next((m for m in meeting.history if m.id == req.id), None)
+    if previous:
+        if (previous.phase != "followup" or previous.content != question or
+                previous.target != req.target or previous.quote_id != req.quote_id):
+            raise HTTPException(409, "该编号已经用于其他发言")
+        if previous.status != "failed":
+            return engine.followup_data(previous)
+    if meeting.state not in (MeetingState.SECTION, MeetingState.FREE_TALK):
+        raise HTTPException(409, "现场讨论已结束或尚未开始")
+    if not any(g.id == req.target for g in meeting.guests):
+        raise HTTPException(422, "请选择本场嘉宾")
+    if req.quote_id is not None and not any(
+        m.id == req.quote_id and m.speaker_type in (SpeakerType.GUEST, SpeakerType.HOST)
+        for m in meeting.history
+    ):
+        raise HTTPException(422, "引用的发言不存在或尚未完成")
+    message = previous or Message(
+        id=req.id, speaker_id="user", speaker_name="您", speaker_type=SpeakerType.USER,
+        content=question, color="#34d399", section_idx=-1, phase="followup",
+        target=req.target, quote_id=req.quote_id,
+    )
+    message.status = "queued"
+    if not previous:
+        meeting.history.append(message)
+    try:
+        upsert_record(meeting_id, _meeting_to_record(meeting))
+    except Exception:
+        if previous:
+            previous.status = "failed"
+        else:
+            meeting.history.pop()
+        raise
+    return engine.followup_data(message)
 
 
 @app.get("/meetings/{meeting_id}/discuss/stream")
@@ -345,8 +473,7 @@ async def stream_discuss(meeting_id: str):
             logger.error(f"[discuss/stream] 讨论流程异常中断: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"讨论异常: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
 
 
 @app.post("/meetings/{meeting_id}/audience/ask")
@@ -362,33 +489,37 @@ async def audience_ask(meeting_id: str, req: AgendaFeedbackRequest):
             logger.error(f"[audience/ask] 错误: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"提问失败: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
+
+
+async def _summary_stream(engine: MeetingEngine):
+    meeting = engine.meeting
+    meeting.state = MeetingState.SUMMARY
+    yield _sse_format(engine._state_event(meeting.state))
+    if not meeting.report:
+        async for ev in engine._host_summary():
+            yield _sse_format(ev)
+    if not meeting.report:
+        meeting.state = MeetingState.AUDIENCE_QA
+        upsert_record(meeting.id, _meeting_to_record(meeting))
+        yield _sse_format(engine._state_event(meeting.state))
+        yield _sse_format({"event": "error", "data": {
+            "code": "summary_failed", "msg": "总结生成失败，已保留讨论记录，请重试"
+        }})
+        return
+    meeting.state = MeetingState.ENDED
+    upsert_record(meeting.id, _meeting_to_record(meeting))
+    yield _sse_format(engine._state_event(meeting.state))
 
 
 @app.post("/meetings/{meeting_id}/summarize")
 async def summarize_meeting(meeting_id: str):
-    """SSE：用户主动触发总结"""
     engine = _get_or_create_engine(meeting_id)
-    m = meetings[meeting_id]
-
-    async def generate():
-        from models.schemas import MeetingState
-        m.state = MeetingState.SUMMARY
-        yield _sse_format({"event": "state_change", "data": {"state": "summary"}})
-        async for ev in engine._host_summary():
-            yield _sse_format(ev)
-        m.state = MeetingState.ENDED
-        upsert_record(meeting_id, _meeting_to_record(m))
-        yield _sse_format({"event": "state_change", "data": {"state": "ended"}})
-
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    if engine.meeting.state in (MeetingState.SECTION, MeetingState.FREE_TALK):
+        raise HTTPException(409, "请先完成现场讨论")
+    return _meeting_stream(meeting_id, _summary_stream(engine))
 
 
-
-
-# ═══════════════════════════════════════
 # 历史记录 CRUD
 # ═══════════════════════════════════════
 
@@ -445,7 +576,8 @@ def get_history(meeting_id: str):
 
 
 @app.delete("/history/{meeting_id}")
-def del_history(meeting_id: str):
+async def del_history(meeting_id: str):
+    _require_idle(meeting_id)
     # 1. 删除前先获取 embedding 配置（用于同步清理 ChromaDB）
     record = get_record(meeting_id, with_credentials=True)
     if record:
@@ -468,7 +600,7 @@ def del_history(meeting_id: str):
 
 
 @app.post("/meetings/{meeting_id}/save")
-def save_meeting_now(meeting_id: str):
+async def save_meeting_now(meeting_id: str):
     """强制持久化当前内存中的会谈（用户手动离开时调用）"""
     m = meetings.get(meeting_id)
     if m:
@@ -479,6 +611,7 @@ def save_meeting_now(meeting_id: str):
 @app.get("/meetings/{meeting_id}/resume/stream")
 async def resume_meeting(meeting_id: str):
     """SSE：从DB恢复会谈，从上次最后一条完整发言后接着跑"""
+    _require_idle(meeting_id)
     # 1. 从DB读出历史记录
     record = get_record(meeting_id, with_credentials=True)
     if not record:
@@ -549,7 +682,7 @@ async def resume_meeting(meeting_id: str):
                 elif meeting.state == MeetingState.AGENDA_CONFIRMING and meeting.agenda:
                     # 议程已生成但用户没确认 → 重新推送议程让用户确认
                     yield _sse_format(engine._state_event(MeetingState.AGENDA_CONFIRMING))
-                    yield _sse_format({"event": "agenda", "data": meeting.agenda.dict()})
+                    yield _sse_format({"event": "agenda", "data": meeting.agenda.model_dump()})
                     return  # 等用户确认
 
             saved_state = meeting.state
@@ -564,12 +697,8 @@ async def resume_meeting(meeting_id: str):
                 yield _sse_format(engine._state_event(saved_state))
                 return
             if saved_state == MeetingState.SUMMARY:
-                if not meeting.report:
-                    async for ev in engine._host_summary():
-                        yield _sse_format(ev)
-                meeting.state = MeetingState.ENDED
-                _auto_save()
-                yield _sse_format(engine._state_event(meeting.state))
+                async for chunk in _summary_stream(engine):
+                    yield chunk
                 return
             if saved_state == MeetingState.WARMUP and not meeting.history:
                 async for ev in engine._host_warmup():
@@ -647,7 +776,7 @@ async def resume_meeting(meeting_id: str):
 
                     meeting.current_section_index = i
                     meeting.state = MeetingState.SECTION
-                    yield _sse_format({"event": "section_start", "data": {"index": i, "section": section.dict()}})
+                    yield _sse_format({"event": "section_start", "data": {"index": i, "section": section.model_dump()}})
                     yield _sse_format(engine._state_event(MeetingState.SECTION))
 
                     async for ev in engine._run_section(
@@ -680,6 +809,9 @@ async def resume_meeting(meeting_id: str):
             async for ev in engine._free_talk(spoken):
                 yield _sse_format(ev)
 
+            engine._skip_section = False
+            async for ev in engine.answer_followups():
+                yield _sse_format(ev)
             # 进入观众互动
             meeting.state = MeetingState.AUDIENCE_QA
             upsert_record(meeting_id, _meeting_to_record(meeting))
@@ -692,8 +824,7 @@ async def resume_meeting(meeting_id: str):
             logger.error(f"[resume/stream] 续跑流程异常中断: {e}", exc_info=True)
             yield _sse_format({"event": "error", "data": {"msg": f"续跑异常: {e}"}})
 
-    return StreamingResponse(generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _meeting_stream(meeting_id, generate())
 
 
 # ═══════════════════════════════════════
@@ -715,7 +846,9 @@ async def websocket_intervention(websocket: WebSocket, meeting_id: str):
             data = await websocket.receive_text()
             cmd = json.loads(data)
             engine = engines.get(meeting_id)
-            if engine:
+            if engine and engine.meeting.state in (
+                MeetingState.WARMUP, MeetingState.SECTION, MeetingState.FREE_TALK
+            ):
                 engine.apply_intervention(
                     action=cmd.get("action"),
                     target=cmd.get("target"),
@@ -745,11 +878,7 @@ def _meeting_to_record(m: Meeting) -> dict:
         "discussion_title": getattr(m, 'discussion_title', None),
         # 话题拆分：内容（详细描述）
         "topic_content": getattr(m, 'topic_content', None),
-        "summary": m.report,
-        "materials": [
-            {"filename": item.get("filename", ""), "content": item.get("text", "")}
-            for item in (m.materials or [])
-        ],
+        "materials": [_material_record(item) for item in m.materials],
         "host_config": {
             "id": m.host.id, "name": m.host.name,
             "system_prompt": m.host.system_prompt,
@@ -770,6 +899,8 @@ def _meeting_to_record(m: Meeting) -> dict:
         "history": [
             {
                 "id": msg.id, "phase": msg.phase,
+                "target": msg.target, "quote_id": msg.quote_id,
+                "status": msg.status, "reply_to": msg.reply_to,
                 "speaker_id": msg.speaker_id,
                 "speaker_name": msg.speaker_name,
                 "speaker_type": msg.speaker_type.value if hasattr(msg.speaker_type, "value") else msg.speaker_type,
@@ -865,10 +996,11 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
 
     # 4. 恢复材料
     for mat in (record.get("materials") or []):
-        meeting.materials.append({
-            "filename": mat.get("filename", ""),
-            "text": mat.get("content", ""),
-        })
+        try:
+            meeting.materials.append(prepare_material(mat))
+        except ValueError:
+            # Older clients could save empty attachments.
+            continue
 
     # 5. 恢复历史消息
     from models.schemas import Message, SpeakerType
@@ -883,7 +1015,8 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
             speaker_type=st,
             content=h.get("content", ""),
             color=h.get("color", "#888"),
-            phase=h.get("phase"),
+            phase=h.get("phase"), quote_id=h.get("quote_id"),
+            target=h.get("target"), status=h.get("status"), reply_to=h.get("reply_to"),
             **{k: h[k] for k in ("timestamp", "id") if h.get(k)},
             section_idx=h.get("section_idx", None)
         ))

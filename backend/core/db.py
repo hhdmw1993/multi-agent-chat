@@ -3,6 +3,7 @@ import json
 import sqlite3
 import os
 import threading
+import uuid
 from contextlib import closing
 from pathlib import Path
 from cryptography.fernet import Fernet
@@ -260,6 +261,11 @@ def _row_to_dict(row) -> dict:
                 pass
         else:
             d[key] = [] if key in ("history", "guests_config", "materials") else None
+    # Legacy meetings have no message IDs. Use the same ID for viewing and
+    # rebuilding a record, then persist it on the next save.
+    for index, message in enumerate(d["history"]):
+        if not message.get("id"):
+            message["id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"multi-chat:{d['id']}:{index}"))
     # host_style 默认值
     if not d.get("host_style"):
         d["host_style"] = "neutral"

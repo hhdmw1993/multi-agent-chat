@@ -1,6 +1,7 @@
 """Run from backend with python -m unittest discover -s tests."""
 import asyncio
 import json
+import io
 import os
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ with tempfile.TemporaryDirectory() as scratch, patch.dict(
 ):
     import main_v2 as api
     from core import db, meeting_engine, model_adapter
-    from models.schemas import Agenda, AgendaSection, CreateMeetingRequest
+    from models.schemas import Agenda, AgendaSection, CreateMeetingRequest, FollowUpRequest, MeetingState
 
 
 async def fake_chat(*args, **kwargs):
@@ -161,6 +162,191 @@ class MeetingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(api.list_history()[0]["has_summary"])
         await consume(await api.resume_meeting(m.id))
         self.assertEqual(api.get_history(m.id), record)
+
+
+    async def test_live_question_targets_a_previous_guest_without_consuming_a_turn(self):
+        m = await self.create()
+        response = await api.stream_discuss(m.id)
+        async for event in response.body_iterator:
+            if m.history and m.history[-1].speaker_id == "A":
+                break
+        quote = m.history[-1]
+        self.assertIn(quote.id, event)
+        engine = api.engines[m.id]
+        engine.apply_intervention("pause")
+        request = FollowUpRequest(id="question", target="A", question="Which trial?", quote_id=quote.id)
+        self.assertEqual((await api.queue_followup(m.id, request))["status"], "queued")
+        await api.queue_followup(m.id, request)
+        with self.assertRaises(api.HTTPException) as conflict:
+            await api.resume_meeting(m.id)
+        self.assertEqual(conflict.exception.status_code, 409)
+        self.assertIs(api.engines[m.id], engine)
+        with self.assertRaises(api.HTTPException):
+            await api.summarize_meeting(m.id)
+        engine.apply_intervention("resume")
+        prompts = []
+
+        async def capture(config, messages, **kwargs):
+            prompts.append(messages[-1]["content"])
+            yield "Specific answer."
+
+        with patch.object(meeting_engine, "stream_chat", capture):
+            events = await consume(response)
+        self.assertIn("Which trial?", prompts[0])
+        self.assertIn(quote.content, prompts[0])
+        self.assertEqual([h.speaker_id for h in m.history if h.phase == "section"
+                          and h.speaker_type == "guest"], ["A", "B", "C"])
+        replies = [h for h in m.history if h.reply_to == request.id]
+        self.assertEqual([h.speaker_id for h in replies], ["A"])
+        self.assertEqual((await api.queue_followup(m.id, request))["status"], "answered")
+        self.assertIn(replies[0].id, "".join(events))
+        saved = api.get_history(m.id)["history"]
+        self.assertEqual([h["quote_id"] for h in saved if h["id"] == request.id], [quote.id])
+
+    async def test_disconnect_mid_answer_keeps_only_one_durable_reply(self):
+        m = await self.create()
+        response = await api.stream_discuss(m.id)
+        async for event in response.body_iterator:
+            if m.state == MeetingState.FREE_TALK:
+                break
+        req = FollowUpRequest(id="q1", target="B", question="Any evidence?", quote_id=m.history[0].id)
+        await api.queue_followup(m.id, req)
+        await api.queue_followup(m.id, FollowUpRequest(id="q2", target="A", question="Next?"))
+        async for event in response.body_iterator:
+            if '"reply_to": "q1"' in event:
+                break
+        self.assertIn('"reply_to": "q1"', event)
+        await response.body_iterator.aclose()
+        api.cleanup_meeting(m.id)
+        await consume(await api.resume_meeting(m.id))
+        record = api.get_history(m.id)
+        self.assertEqual([h["reply_to"] for h in record["history"] if h.get("reply_to")], ["q1", "q2"])
+        self.assertEqual([h["speaker_id"] for h in record["history"] if h["phase"] == "free_talk"],
+                         ["A", "B", "C"])
+        self.assertEqual(record["state"], "audience_qa")
+
+    async def test_followup_input_and_storage_failures(self):
+        m = await self.create()
+        m.state = MeetingState.SECTION
+        req = FollowUpRequest(id="q", target="C", question="Why?")
+        for change in ({"target": "unknown"}, {"quote_id": "missing"}, {"question": "  "}):
+            with self.assertRaises(api.HTTPException):
+                await api.queue_followup(m.id, req.model_copy(update=change))
+        with patch.object(api, "upsert_record", side_effect=OSError("write failed")):
+            with self.assertRaises(OSError):
+                await api.queue_followup(m.id, req)
+        self.assertEqual(m.history, [])
+        await api.queue_followup(m.id, req)
+        with self.assertRaises(api.HTTPException):
+            await api.queue_followup(m.id, req.model_copy(update={"question": "Different?"}))
+
+    async def test_retry_failed_followup(self):
+        m = await self.create()
+        m.state = MeetingState.SECTION
+        req = FollowUpRequest(id="retry", target="B", question="Why?")
+        await api.queue_followup(m.id, req)
+        engine = api.engines[m.id]
+
+        async def empty(*args):
+            yield " "
+
+        with patch.object(meeting_engine, "stream_chat", empty):
+            _ = [ev async for ev in engine.answer_followups()]
+        self.assertEqual(m.history[-1].status, "failed")
+        await api.queue_followup(m.id, req)
+        _ = [ev async for ev in engine.answer_followups()]
+        self.assertEqual(len(m.history), 2)
+        self.assertEqual(m.history[0].status, "answered")
+        self.assertEqual(m.history[1].reply_to, "retry")
+
+    async def test_summary_timeout_does_not_save_partial_text(self):
+        m = await self.create()
+        await consume(await api.stream_discuss(m.id))
+        before = api.get_history(m.id)["history"]
+
+        async def interrupted(*args):
+            yield "partial answer"
+            raise TimeoutError("interrupted")
+
+        with patch.object(meeting_engine, "stream_chat", interrupted), self.assertLogs("meeting_engine"):
+            events = await consume(await api.summarize_meeting(m.id))
+        self.assertIn("summary_failed", "".join(events))
+        record = api.get_history(m.id)
+        self.assertIsNone(record["summary"])
+        self.assertEqual(record["history"], before)
+        self.assertEqual(record["state"], "audience_qa")
+        api.cleanup_meeting(m.id)
+        await consume(await api.summarize_meeting(m.id))
+        self.assertEqual(api.get_history(m.id)["summary"], "A complete model reply.")
+
+    async def test_legacy_message_id_stable_after_restore(self):
+        m = await self.create()
+        record = db.get_record(m.id, with_credentials=True)
+        record["history"] = [{"speaker_name": "A", "speaker_type": "guest", "content": "Old speech"}]
+        db.upsert_record(m.id, record)
+        first = api.get_history(m.id)["history"][0]["id"]
+        api.cleanup_meeting(m.id)
+        restored = api._get_or_create_engine(m.id).meeting
+        self.assertEqual(restored.history[0].id, first)
+        await api.save_meeting_now(m.id)
+        self.assertEqual(api.get_history(m.id)["history"][0]["id"], first)
+
+    async def test_material_preview_and_history_round_trip(self):
+        import pymupdf
+        from docx import Document
+
+        word = Document()
+        word.add_paragraph("Word content")
+        data = io.BytesIO()
+        word.save(data)
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((40, 40), "PDF content")
+            pdf_data = pdf.tobytes()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as client:
+            for filename, content in [("broken.pdf", b"invalid"), ("empty.txt", b" "), ("bad.md", b"\xff")]:
+                r = await client.post("/materials/preview", files={"file": (filename, content)})
+                self.assertEqual(r.status_code, 400)
+            self.assertEqual(api.list_history(), [])
+            files = []
+            for name, body in [("pdf.pdf", pdf_data), ("doc.docx", data.getvalue()), ("long.txt", b"x" * 8100)]:
+                r = await client.post("/materials/preview", files={"file": (name, body)})
+                self.assertEqual(r.status_code, 200)
+                files.append(r.json())
+            self.assertEqual(files[0]["content"], "PDF content")
+            self.assertEqual(files[1]["content"], "Word content")
+            self.assertEqual(files[2]["chars"], 8100)
+            self.assertEqual(len(files[2]["content"]), 8000)
+            files.append({"name": "legacy", "content": "previous"})
+            r = await client.post("/meetings", json={
+                "topic": "Test", "host": {"model_config": {"platform": "ollama", "model": "demo"}},
+                "guests": [{"name": "Guest"}], "materials": files})
+            mid = r.json()["meeting_id"]
+            self.addCleanup(api.cleanup_meeting, mid)
+            api.cleanup_meeting(mid)
+            restored = api._get_or_create_engine(mid).meeting
+            self.assertEqual(restored.materials[-1]["filename"], "legacy")
+            self.assertEqual(restored.materials[2]["chars"], 8100)
+            self.assertEqual(len(restored.materials[2]["text"]), 8000)
+
+    async def test_model_preflight_uses_stream_without_blank_auth(self):
+        seen = []
+
+        async def handler(request):
+            seen.append(request)
+            return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\n')
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        config = {"platform": "ollama", "model": "demo", "apiKey": ""}
+        with patch.object(model_adapter.httpx, "AsyncClient", return_value=client):
+            self.assertTrue((await api.test_model_connection(config))["ok"])
+        self.assertEqual(str(seen[0].url), "http://localhost:11434/v1/chat/completions")
+        self.assertTrue(json.loads(seen[0].content)["stream"])
+        self.assertNotIn("authorization", seen[0].headers)
+        for invalid in ({}, {"platform": "openai", "model": "demo"}, {**config, "baseUrl": "invalid"}):
+            self.assertFalse((await api.test_model_connection(invalid))["ok"])
+            with self.assertRaises(api.HTTPException):
+                await api.create_meeting(CreateMeetingRequest(topic="Test", host={"model_config": invalid}, guests=[]))
+        self.assertEqual(api.list_history(), [])
 
 
 class TimeoutTests(unittest.IsolatedAsyncioTestCase):

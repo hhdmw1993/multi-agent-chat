@@ -94,7 +94,7 @@ Open `frontend/index.html` in your browser, or serve the `frontend` directory wi
 
 ### Configure Models
 
-Add models in the top-right **Model Config** panel:
+Open **Smart Features → Models** in the top-right corner. Test the connection, then save the model. The backend checks the same streaming API used during meetings.
 
 | Field | Example |
 | --- | --- |
@@ -130,8 +130,16 @@ Without an embedding provider, the system falls back to in-memory context and th
 4. Enter the discussion topic.
 5. Review or revise the generated agenda.
 6. Let guests prepare and speak turn by turn.
-7. Pause, skip, call on a guest, or ask follow-up questions when needed.
-8. Download a summary or full conversation log.
+7. During a section or free discussion, choose **Follow up**, **Challenge**, or **Ask for evidence** below a completed speech. Select a guest and submit the question. Paused meetings queue questions until resumed.
+8. Ask final audience questions, then generate and download the summary. If generation fails, the discussion stays available for another attempt.
+
+### Live follow-ups in v0.2
+
+An answer takes an extra turn after the current speech. Guests keep their scheduled turns. Click the quoted text to revisit the original speech. **Save** bookmarks a speech in the current browser. If the page closes during an answer, open the meeting in history and choose **Continue Chat** to resume pending questions.
+
+The setup screen previews PDF, DOCX, UTF-8 text and Markdown attachments before creating a meeting. It shows how many characters were read and flags the 8,000-character limit per file. Retry or remove any failed attachment before starting.
+
+Run the backend regression suite from the `backend` directory with `python -m unittest discover -s tests`. The tests use temporary databases and simulated model responses.
 
 ## Architecture
 
@@ -169,10 +177,7 @@ multi-agent-chat/
 
 ## Roadmap
 
-- Add automated backend tests for meeting flow, model adapter behavior, and persistence.
-- Add a Docker Compose setup for one-command local startup.
 - Add GitHub Actions for linting and test verification.
-- Improve provider configuration validation and error messages.
 - Add issue templates and contribution guidance.
 - Split the large frontend file into maintainable modules.
 - Add a demo video or screenshots for the main workflow.

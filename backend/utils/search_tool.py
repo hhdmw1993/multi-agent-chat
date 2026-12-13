@@ -1,5 +1,5 @@
 """Tavily 联网搜索工具"""
-from typing import Optional
+import asyncio
 
 
 async def search_topic(topic: str, tavily_key: str, max_results: int = 5) -> str:
@@ -9,7 +9,8 @@ async def search_topic(topic: str, tavily_key: str, max_results: int = 5) -> str
     try:
         from tavily import TavilyClient
         client = TavilyClient(api_key=tavily_key)
-        results = client.search(
+        results = await asyncio.to_thread(
+            client.search,
             query=topic,
             search_depth="basic",
             max_results=max_results,

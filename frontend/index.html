@@ -718,8 +718,11 @@
     font-size: 12px;
   }
   .mi-icon { font-size: 14px; }
-  .mi-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mi-size { color: var(--text-dim); font-size: 11px; flex-shrink: 0; }
+  .mi-file { flex: 1; min-width: 0; }
+  .mi-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi-status { color: var(--text-sub); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+  .mi-error { color: var(--red); }
+  .mi-retry { color: var(--blue); background: none; border: none; cursor: pointer; font-size: 12px; }
   .mi-del {
     background: none; border: 1px solid transparent;
     font-size: 11px; color: var(--text-dim); cursor: pointer;
@@ -1043,7 +1046,7 @@
     display: flex; align-items: center; justify-content: center;
     font-size: 13px; font-weight: 600; color: #fff; letter-spacing: 1px;
   }
-  .msg-body { max-width: 640px; }
+  .msg-body { max-width: 640px; min-width: 0; overflow-wrap: anywhere; }
   .user-msg .msg-body { margin-left: auto; }
   .msg-name {
     font-size: 11px; color: var(--text-dim);
@@ -1070,6 +1073,40 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     margin-left: auto;
+  }
+  .followup-actions, .followup-row {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+  }
+  .followup-actions { margin-top: 4px; flex-wrap: wrap; }
+  .followup-actions button, .followup-link, .followup-retry {
+    font: inherit; font-size: 12px; color: var(--text-sub);
+    border: 0; background: transparent; padding: 4px 6px; cursor: pointer;
+  }
+  .followup-actions button:hover, .followup-link:hover, .followup-retry {
+    color: var(--blue); background: var(--blue-dim); border-radius: var(--radius-sm);
+  }
+  .followup-link {
+    display: block; max-width: 100%; border-left: 2px solid var(--blue);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 5px; text-align: left;
+  }
+  .followup-state { color: var(--text-sub); }
+  .followup-state[data-state="answered"] { color: var(--green); }
+  .followup-state[data-state="failed"], .followup-error { color: var(--red); }
+  .followup-form { flex: 1; min-width: 0; display: grid; gap: 6px; font-size: 12px; }
+  .followup-form select { max-width: 28%; height: 42px; font-size: 13px; }
+  .followup-form .ci-ta { min-width: 0; flex: 1; }
+  .followup-form .followup-link { margin: 0; }
+  .followup-form .ctrl-btn, .sbar .text-control {
+    margin-left: auto; width: auto; padding: 0 10px; white-space: nowrap;
+  }
+  .sbar .saved-list { width: auto; max-width: 170px; }
+  .followup-actions button[aria-pressed="true"] { color: var(--blue); font-weight: 600; }
+  .followup-form .agenda-send-btn { align-self: center; }
+  .sbar { flex-wrap: wrap; }
+  @media (max-width: 560px) {
+    .chat-input, .sbar { padding-inline: 10px; }
+    .followup-form .agenda-send-btn { padding-inline: 12px; }
   }
   .host-bubble {
     background: var(--gold-dim) !important;
@@ -1669,7 +1706,7 @@
           <button v-for="s in hostStyles" :key="s.key"
             style="padding:14px 12px;border-radius:10px;border:2px solid;cursor:pointer;text-align:left;transition:all .15s;font-size:13px;background:#fff"
             :style="'border-color:'+s.color+';'+(hostStyle===s.key ? 'box-shadow:0 0 0 3px '+s.color+'40' : '')"
-            @click="hostStyle=s.key;localStorage.setItem(HOST_STYLE_KEY,s.key)">
+            @click="hostStyle=s.key">
             <div style="font-weight:700" :style="'color:'+s.color">{{ s.name }}</div>
             <div style="font-size:11px;color:#94a3b8;line-height:1.4;margin-top:2px">{{ s.desc }}</div>
           </button>
@@ -1687,22 +1724,19 @@
         <!-- 背景材料上传 -->
         <div class="material-section">
           <div class="material-label">{{ t('setup.materials') }}</div>
-          <!-- 历史材料（从历史记录复用） -->
-          <div v-if="historicMaterials.length" class="material-list" style="margin-bottom:6px">
-            <div v-for="(m, idx) in historicMaterials" :key="'hm'+idx" class="material-item" style="opacity:0.75">
-              <span class="mi-icon">📄</span>
-              <span class="mi-name">{{m.name}}</span>
-              <span class="mi-size" style="color:var(--text-dim)">{{ t('setup.historic_material') }}</span>
-              <button class="mi-del" @click="historicMaterials.splice(idx,1)">{{ t('common.remove') }}</button>
-            </div>
-          </div>
-          <!-- 本次新上传 -->
-          <div class="material-list" v-if="pendingFiles.length">
+          <div class="material-list" v-if="pendingFiles.length" aria-live="polite">
             <div v-for="(f, idx) in pendingFiles" :key="idx" class="material-item">
               <span class="mi-icon">📄</span>
-              <span class="mi-name">{{f.name}}</span>
-              <span class="mi-size">{{(f.size/1024).toFixed(0)}} KB</span>
-              <button class="mi-del" @click="removePendingFile(idx)">{{ t('common.delete') }}</button>
+              <div class="mi-file">
+                <div class="mi-name" :title="f.name">{{ f.name }}</div>
+                <div class="mi-status" :class="{'mi-error': f.error}">{{ materialStatus(f) }}</div>
+              </div>
+              <button v-if="f.error && f.file" class="mi-retry" @click="readMaterial(f)">
+                {{ currentLang === 'zh' ? '重试' : 'Retry' }}
+              </button>
+              <button class="mi-del" @click="pendingFiles.splice(idx,1)">
+                {{ f.error ? (currentLang === 'zh' ? '跳过' : 'Skip') : t('common.remove') }}
+              </button>
             </div>
           </div>
           <label class="material-upload-btn">
@@ -1716,7 +1750,7 @@
       <div class="setup-actions">
         <button class="btn btn-ghost" @click="goHome">{{ t('common.cancel') }}</button>
         <!-- 有续跑快照时：按钮文字变为"返回对话"，点击进入新逻辑 -->
-        <button v-if="resumeSnapshot" class="btn btn-primary" @click="resumeOrNewMeeting">
+        <button v-if="resumeSnapshot" class="btn btn-primary" :disabled="!materialsReady" @click="resumeOrNewMeeting">
           {{ t('setup.return_chat') }}
         </button>
         <button v-else class="btn btn-primary" :disabled="!canStart" @click="startDiscussion">
@@ -1777,7 +1811,7 @@
     </div>
 
     <!-- 消息区 -->
-    <div class="chat-msgs" ref="chatArea">
+    <div class="chat-msgs" ref="chatArea" @scroll="trackChatScroll">
       <!-- 历史记录为空时的提示 -->
       <div v-if="isViewingHistory && messages.length === 0"
         style="display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -1789,10 +1823,20 @@
       <template v-for="msg in messages" :key="msg.id">
 
         <!-- 用户消息 -->
-        <div v-if="msg.type==='user'" class="msg user-msg">
+        <div v-if="msg.type==='user'" class="msg user-msg" :id="'speech-' + msg.id">
           <div class="msg-av" style="color:#34d399;border-color:#34d39940;background:#34d39912">🙋</div>
           <div class="msg-body">
-            <div class="msg-name">{{ t('chat.you') }}</div>
+            <div class="msg-name">
+              {{ t('chat.you') }}
+              <template v-if="msg.phase==='followup'">
+                → {{ guestName(msg.target) }}
+                <span class="followup-state" :data-state="msg.status" role="status">{{ liveText[msg.status] }}</span>
+                <button v-if="canFollowUp && msg.status==='failed'" class="followup-retry"
+                  :disabled="sendingFollowUp" @click="retryFollowUp(msg)">{{ liveText.retry }}</button>
+              </template>
+            </div>
+            <button v-if="msg.quote_id" class="followup-link"
+              @click="jumpToSpeech(msg.quote_id)">{{ quotePreview(msg.quote_id) }}</button>
             <div class="msg-bubble">
               <template v-if="msg.topicTitle || msg.topicContent">
                 <div v-if="msg.topicTitle" style="font-weight:600;margin-bottom:4px">{{msg.topicTitle}}</div>
@@ -1833,7 +1877,7 @@
                   </div>
                 </div>
               </div>
-              <div v-if="msg.isLatest" class="ab-footer">
+              <div v-if="msg.isLatest && meetingState==='agenda_confirming' && !isViewingHistory" class="ab-footer">
                 <button class="ab-confirm-btn" @click="confirmAgenda">{{ t('chat.start_prepare') }}</button>
               </div>
             </div>
@@ -1855,7 +1899,7 @@
         </div>
 
         <!-- 发言（主持人/嘉宾统一） -->
-        <div v-if="msg.type==='agent'" class="msg" :class="{'host-msg': msg.isHost}">
+        <div v-if="msg.type==='agent'" class="msg" :id="'speech-' + msg.id" :class="{'host-msg': msg.isHost}">
           <div class="msg-av" :style="{background: msg.color, color:'#fff', border:'none', fontSize:'13px', fontWeight:'600', letterSpacing:'1px'}">{{msg.name.slice(0,2)}}</div>
           <div class="msg-body">
             <div class="msg-name">
@@ -1863,7 +1907,18 @@
               <span v-if="msg.isHost" class="role-badge host-badge">{{ t('setup.host_abbr') }}</span>
               <span v-if="msg.section" style="opacity:0.5;font-size:11px">· {{msg.section}}</span>
             </div>
+            <button v-if="msg.reply_to" class="followup-link"
+              @click="jumpToSpeech(msg.reply_to)">{{ quotePreview(msg.reply_to) }}</button>
             <div class="msg-bubble" :class="{'host-bubble': msg.isHost}">{{msg.content}}<span v-if="msg.streaming" class="typing-cursor"></span></div>
+            <div v-if="!msg.streaming && !msg.failed && msg.content &&
+                       (msg.speakerType==='guest' || msg.speakerType==='host')" class="followup-actions">
+              <button v-if="canFollowUp" @mousedown.prevent :disabled="sendingFollowUp" @click="quoteSpeech(msg)">{{ liveText.ask }}</button>
+              <button v-if="canFollowUp" @mousedown.prevent :disabled="sendingFollowUp" @click="quoteSpeech(msg, 'counter')">{{ liveText.counter }}</button>
+              <button v-if="canFollowUp" @mousedown.prevent :disabled="sendingFollowUp" @click="quoteSpeech(msg, 'evidence')">{{ liveText.evidence }}</button>
+              <button :aria-pressed="savedIds.includes(msg.id)" @click="toggleSaved(msg.id)">
+                {{ savedIds.includes(msg.id) ? liveText.saved : liveText.save }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1896,17 +1951,23 @@
     <div class="sbar">
       <div class="sdot" :class="{on: isDiscussing}"></div>
       <span style="flex:1">{{statusText}}</span>
+      <select v-if="savedSpeeches.length" class="ctrl-select saved-list" :aria-label="liveText.saved"
+        @change="jumpToSpeech($event.target.value); $event.target.value=''">
+        <option value="">{{ liveText.saved }} ({{ savedSpeeches.length }})</option>
+        <option v-for="entry in savedSpeeches" :key="entry.id" :value="entry.id">{{ quotePreview(entry.id) }}</option>
+      </select>
+      <button v-if="!followingChat" class="ctrl-btn text-control" @click="jumpToLatest">{{ liveText.latest }} ↓</button>
       <!-- 返回配置按钮（仅对话进行中显示；历史记录用底部操作栏） -->
       <button v-if="!isViewingHistory" class="ctrl-btn" @click="confirmLeave()"
         :disabled="!isViewingHistory && isDiscussing && !isPaused"
         :title="(!isViewingHistory && isDiscussing && !isPaused) ? t('nav.pause_first') : t('chat.return_setup')"
         :style="(!isViewingHistory && isDiscussing && !isPaused) ? 'opacity:0.4;cursor:not-allowed;font-size:11px;width:auto;padding:0 8px' : 'font-size:11px;width:auto;padding:0 8px'">{{ t('chat.return_setup') }}</button>
       <!-- 叫停按钮（讨论中才显示） -->
-      <template v-if="isDiscussing && meetingId">
+      <template v-if="isDiscussing && meetingId && !isViewingHistory && (isPaused || ['warmup','section','free_talk'].includes(meetingState))">
         <button class="ctrl-btn" @click="sendControl('pause')" v-if="!isPaused" :title="t('chat.pause')">⏸</button>
         <button class="ctrl-btn ctrl-resume" @click="sendControl('resume')" v-if="isPaused" :title="t('chat.resume_btn')">▶</button>
-        <button class="ctrl-btn" @click="sendControl('skip_section')" :title="t('chat.skip_section')">⏭</button>
-        <div class="ctrl-call-wrap">
+        <button v-if="canFollowUp && !isPaused" class="ctrl-btn" @click="sendControl('skip_section')" :title="t('chat.skip_section')">⏭</button>
+        <div v-if="meetingState==='section'" class="ctrl-call-wrap">
           <select class="ctrl-select" v-model="callTarget">
             <option value="">{{ t('chat.call_someone') }}...</option>
             <option v-for="agent in sessionMembers" :key="agent.id" :value="agent.id">
@@ -1916,14 +1977,12 @@
           <button class="ctrl-call-btn" @click="callOnGuest" :disabled="!callTarget">{{ t('chat.speak') }}</button>
         </div>
       </template>
-      <!-- 叫停按钮（任意阶段可用） -->
-      <button v-if="meetingId && !isDiscussing && meetingState !== 'ended' && meetingState !== 'agenda_confirming' && meetingState !== 'preparing' && meetingState !== 'guests_preparing'"
-        class="ctrl-btn" style="background:rgba(239,68,68,0.1);border-color:rgba(239,68,68,0.3);color:#ef4444;width:auto;padding:0 8px;font-size:11px"
-        @click="stopDiscussion">■ {{ t('chat.stop') }}</button>
+      <button v-if="!isViewingHistory && !isDiscussing && meetingId && ['section','free_talk','warmup'].includes(meetingState)"
+        class="ctrl-btn text-control" @click="reconnectMeeting">{{ t('chat.continue_chat') }}</button>
     </div>
 
     <!-- 输入区 -->
-    <div class="chat-input" v-if="!isViewingHistory">
+    <div class="chat-input" v-if="!isViewingHistory && (canFollowUp || ['agenda_confirming','audience_qa','ended'].includes(meetingState))">
       <!-- 议程确认模式 -->
       <template v-if="meetingState==='agenda_confirming'">
         <textarea class="ci-ta" style="flex:1" v-model="agendaFeedback" rows="1"
@@ -1940,7 +1999,7 @@
           @input="autoResize" ref="inputRef"></textarea>
         <button class="send-btn" @click="sendAudienceQuestion" :disabled="isDiscussing || !chatInput.trim()">{{ t('chat.ask') }}</button>
         <button class="btn btn-primary" style="height:36px;padding:0 14px;font-size:13px;flex-shrink:0"
-          @click="generateSummary">{{ t('chat.gen_summary') }}</button>
+          :disabled="isDiscussing" @click="generateSummary">{{ t('chat.gen_summary') }}</button>
       </template>
       <!-- 会谈结束后 -->
       <template v-else-if="meetingState==='ended'">
@@ -1952,14 +2011,26 @@
             @click="confirmLeave">{{ t('chat.return_setup') }}</button>
         </div>
       </template>
-      <!-- 普通追问模式 -->
-      <template v-else>
-        <textarea class="ci-ta" style="flex:1" v-model="chatInput" rows="1"
-          :placeholder="t('chat.followup_ph')"
-          @keydown.enter.exact.prevent="sendFollowUp"
-          @input="autoResize" ref="inputRef"></textarea>
-        <button class="send-btn" @click="sendFollowUp" :disabled="isDiscussing || !chatInput.trim()">➤</button>
-      </template>
+      <!-- 现场追问在当前发言完成后依次回答，暂停时也能提交。 -->
+      <form v-else-if="canFollowUp" class="followup-form" @submit.prevent="sendFollowUp">
+        <div class="followup-row" v-if="quoteId">
+          <button type="button" class="followup-link" @click="jumpToSpeech(quoteId)">{{ quotePreview(quoteId) }}</button>
+          <button type="button" class="ctrl-btn" :disabled="sendingFollowUp" @click="cancelQuote">{{ t('common.cancel') }}</button>
+        </div>
+        <div class="followup-row">
+          <select class="ctrl-select" v-model="followUpTarget" :aria-label="liveText.target" :disabled="sendingFollowUp">
+            <option value="" disabled>{{ liveText.target }}</option>
+            <option v-for="g in sessionMembers" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+          <textarea class="ci-ta" v-model="chatInput" rows="1" ref="inputRef" maxlength="2000"
+            :placeholder="isPaused ? liveText.paused : liveText.placeholder" :disabled="sendingFollowUp"
+            @keydown.enter.exact="submitOnEnter" @input="autoResize"></textarea>
+          <button class="agenda-send-btn" :disabled="sendingFollowUp || !followUpTarget || !chatInput.trim()">
+            {{ sendingFollowUp ? liveText.sending : liveText.ask }}
+          </button>
+        </div>
+        <div v-if="followUpError" class="followup-error" role="alert">{{ followUpError }}</div>
+      </form>
     </div>
 
     <!-- 历史会谈操作栏 -->
@@ -2084,7 +2155,8 @@
       <div class="fg">
         <label class="fl">{{ t('agent.select_model') }}</label>
         <div v-if="userModels.length===0" class="empty-inline">
-          请先在右上角「{{ t('nav.smart') }}」→「{{ t('model.manage') }}」添加模型
+          {{ currentLang === 'zh' ? '请先在右上角添加模型' : 'Add a model first' }}
+          · {{ t('nav.smart') }} → {{ t('model.manage') }}
         </div>
         <div v-else>
           <div v-for="(m, idx) in userModels" :key="idx"
@@ -2158,7 +2230,7 @@ const MODELS_KEY = 'mac_user_models';
 
 createApp({
   setup() {
-    const t = I18N.t;
+    const t = I18N.t.bind(I18N);
     const currentLang = ref(I18N.lang);
     const currentPage = ref('home');
     const isViewingHistory = ref(false);
@@ -2179,8 +2251,8 @@ createApp({
 
     // 新后端会议状态
     const meetingId = ref('');
-    const pendingFiles = ref([]);  // 待上传的文件列表（File对象）
-    const historicMaterials = ref([]);  // 从历史记录复用的材料 [{name, content}]
+    const pendingFiles = ref([]);
+    const materialsReady = computed(() => pendingFiles.value.every(f => !!f.content && !f.error));
     const meetingState = ref('');
     const meetingAgenda = ref(null);
     const meetingCurrentSection = ref(0);
@@ -2188,6 +2260,31 @@ createApp({
     const agendaFeedback = ref('');
     const isPaused = ref(false);
     const callTarget = ref('');
+    const canFollowUp = computed(() => !isViewingHistory.value && isDiscussing.value &&
+      ['section', 'free_talk'].includes(meetingState.value));
+    const savedIds = ref([]);
+    const savedSpeeches = computed(() => messages.value.filter(m => savedIds.value.includes(m.id)));
+    const quoteId = ref(null);
+    const followUpTarget = ref('');
+    const sendingFollowUp = ref(false);
+    const followUpError = ref('');
+    const followingChat = ref(true);
+    let pendingFollowUp = null;
+    const liveText = currentLang.value === 'zh' ? {
+      save: '收藏', saved: '已收藏', target: '选择嘉宾', ask: '追问', counter: '请人反驳', evidence: '要求依据', latest: '回到最新',
+      counterPrompt: '这段观点最值得质疑的前提是什么？请给出反例。',
+      evidencePrompt: '这项判断有什么依据？请说明出处和仍待核实的部分。',
+      placeholder: '输入问题，当前发言结束后依次回答', paused: '可先提交，继续讨论后回答',
+      sending: '提交中', queued: '已排队', answering: '回答中', answered: '已回答',
+      failed: '回答失败', retry: '重试', error: '追问提交失败，请重试。'
+    } : {
+      save: 'Save', saved: 'Saved', target: 'Select guest', ask: 'Follow up', counter: 'Challenge', evidence: 'Ask for evidence', latest: 'Latest',
+      counterPrompt: 'Which assumption is most open to challenge? Give a counterexample.',
+      evidencePrompt: 'What evidence supports this claim? Cite sources and flag uncertainties.',
+      placeholder: 'Ask a question for the next break in the discussion', paused: 'Queued until the discussion resumes',
+      sending: 'Sending', queued: 'Queued', answering: 'Answering', answered: 'Answered',
+      failed: 'Answer failed', retry: 'Retry', error: 'Could not send your question. Please retry.'
+    };
     const showLeaveConfirm = ref(false);
     const _leaveTarget = ref('setup'); // 'home' or 'setup'
     const summaryContent = ref('');
@@ -2348,6 +2445,7 @@ createApp({
     const leaderAgents = computed(() => sessionLeader.value ? [sessionLeader.value] : []);
     const memberAgents = computed(() => sessionMembers.value);
     const canStart = computed(() =>
+      materialsReady.value &&
       !!sessionLeader.value &&
       sessionMembers.value.length > 0 &&
       topicTitle.value.trim().length > 0 &&
@@ -2391,7 +2489,7 @@ createApp({
         hostStyle: hostStyle.value || 'neutral',
         leader: sessionLeader.value ? { ...sessionLeader.value } : null,
         members: sessionMembers.value.map(m => ({ ...m })),
-        materials: [...pendingFiles.value, ...historicMaterials.value].map(f => ({ name: f.name, content: f.content }))
+        materials: materialPayload()
       };
     }
 
@@ -2413,7 +2511,7 @@ createApp({
       if (snap.leaderId) selectedLeaderId.value = snap.leaderId;
       if (snap.memberIds) selectedMemberIds.value = [...snap.memberIds];
       // 材料
-      if (snap.materials) historicMaterials.value = snap.materials.map(m => ({ ...m }));
+      restoreMaterials(snap.materials);
       // 主持风格
       if (snap.hostStyle) {
         hostStyle.value = snap.hostStyle;
@@ -2446,6 +2544,8 @@ createApp({
     function goSetupFromHistory() {
       // 历史记录页点击"重新配置"：从 historicConfig 恢复完整角色数据
       const hc = historicConfig.value;
+      restoreMaterials(hc.materials);
+      if (hc.state === 'ended') resumeSnapshot.value = null;
       isViewingHistory.value = false;
       messages.value = [];
       meetingId.value = null;
@@ -2513,7 +2613,6 @@ createApp({
         sessionLeader.value = null;
         sessionMembers.value = [];
         pendingFiles.value = [];
-        historicMaterials.value = [];
         resumeSnapshot.value = null;
         meetingId.value = null;
         historicConfig.value = null;
@@ -2565,13 +2664,18 @@ createApp({
         return;
       }
       const selModel = userModels.value[form.value.modelIdx];
+      if (!selModel || modelError(selModel)) {
+        alert(currentLang.value === 'zh' ? '请为该角色选择已配置的模型' : 'Select a configured model for this participant.');
+        return;
+      }
       const isLeader = editingAgent.value ? !!editingAgent.value.is_leader : !!(form.value.is_leader === true);
       const agentData = {
         id: editingAgent.value?.id || ('tmp_' + Date.now()),
         name: form.value.name,
         role_prompt: form.value.role_prompt,
-        platform: selModel ? selModel.platform : 'custom',
-        model: selModel ? selModel.model : '',
+        platform: selModel.platform,
+        model: selModel.model,
+        baseUrl: selModel.baseUrl,
         is_leader: isLeader,
         color: form.value.color,
       };
@@ -2591,16 +2695,7 @@ createApp({
 
     function openEditSessionAgent(agent, isLeader, idx) {
       editingAgent.value = agent;
-      // 模型匹配：优先 platform+model，其次用 model_config 中的 baseUrl+model
-      let mIdx = userModels.value.findIndex(m => m.platform === agent.platform && m.model === agent.model);
-      if (mIdx < 0 && agent.model_config) {
-        // 从历史恢复时可能没有 platform 字段，改用 baseUrl 匹配
-        const mc = agent.model_config;
-        mIdx = userModels.value.findIndex(m =>
-          m.model === agent.model &&
-          ((mc.baseUrl && m.baseUrl === mc.baseUrl) || (!mc.baseUrl && !m.baseUrl))
-        );
-      }
+      const mIdx = modelIndexFor(agent);
       form.value = { name: agent.name, role_prompt: agent.role_prompt, platform: agent.platform || 'custom', model: agent.model, color: agent.color, modelIdx: mIdx >= 0 ? mIdx : -1, is_leader: isLeader };
       showModal.value = true;
     }
@@ -2621,35 +2716,74 @@ createApp({
 
     let currentSse = null;
 
-    // ─── 构建模型配置 ───
-    // ─── 文件上传 ───
     function onFileSelect(e) {
       for (const file of e.target.files) {
-        if (!pendingFiles.value.find(f => f.name === file.name)) {
-          pendingFiles.value.push(file);
-        }
+        const entry = reactive({ name: file.name, file, error: '', content: '' });
+        pendingFiles.value.push(entry);
+        readMaterial(entry);
       }
       e.target.value = '';
     }
-    function removePendingFile(idx) {
-      pendingFiles.value.splice(idx, 1);
-    }
-    async function uploadPendingFiles(mid) {
-      for (const file of pendingFiles.value) {
-        const fd = new FormData();
-        fd.append('file', file);
-        await fetch(`${API}/meetings/${mid}/materials`, { method: 'POST', body: fd });
+
+    async function readMaterial(entry) {
+      entry.error = '';
+      entry.content = '';
+      const formData = new FormData();
+      formData.append('file', entry.file);
+      try {
+        const response = await fetch(API + '/materials/preview', { method: 'POST', body: formData });
+        const data = await response.json();
+        if (!response.ok || !data.content) {
+          entry.error = data.detail || t('chat.error');
+          return;
+        }
+        entry.content = data.content;
+        entry.chars = data.chars;
+      } catch {
+        entry.error = t('chat.connection_lost');
       }
     }
 
+    function materialStatus(entry) {
+      const zh = currentLang.value === 'zh';
+      if (entry.error) return (zh ? '读取失败 · ' : 'Failed · ') + entry.error;
+      if (!entry.content) return zh ? '正在解析…' : 'Reading…';
+      const used = Array.from(entry.content).length;
+      if (used < entry.chars) {
+        return zh ? '共 ' + entry.chars + ' 字，仅使用前 ' + used + ' 字'
+                  : 'Using the first ' + used + ' of ' + entry.chars + ' characters';
+      }
+      return zh ? '已读取 ' + used + ' 字' : used + ' characters ready';
+    }
+
+    function materialPayload() {
+      return pendingFiles.value.map(m => ({ filename: m.name, content: m.content, chars: m.chars }));
+    }
+
+    function restoreMaterials(items) {
+      pendingFiles.value = (items || []).map(m => {
+        const text = typeof m === 'string' ? m : m.content || m.text || '';
+        const chars = Array.from(text);
+        return {
+          name: m.filename || m.name || t('setup.historic_material'),
+          content: chars.slice(0, 8000).join(''),
+          chars: m.chars || chars.length,
+          error: text.trim() ? '' : t('chat.error')
+        };
+      });
+    }
+
+    function modelIndexFor(agent) {
+      const endpoint = agent.baseUrl || agent.model_config?.baseUrl;
+      return userModels.value.findIndex(m =>
+        m.model === agent.model &&
+        (endpoint ? m.baseUrl?.replace(/\/+$/, '') === endpoint.replace(/\/+$/, '') : m.platform === agent.platform)
+      );
+    }
+
     function buildModelConfig(agent) {
-      // 优先使用 userModels 匹配（用户当前配置的模型）
-      const m = userModels.value.find(um => um.platform === agent.platform && um.model === agent.model);
-      if (m) return { model: agent.model, baseUrl: m.baseUrl, apiKey: m.apiKey };
-      // 其次用历史恢复时携带的 model_config（含 baseUrl/apiKey）
-      if (agent.model_config && agent.model_config.baseUrl) return agent.model_config;
-      // 兜底
-      return {};
+      const selected = userModels.value[modelIndexFor(agent)] || agent.model_config;
+      return selected ? connectionConfig(selected) : {};
     }
 
     // ─── 启动流程：创建会议 → 生成议程 ───
@@ -2660,6 +2794,7 @@ createApp({
       const configChanged =
         snap.leaderId !== (sessionLeader.value?.id || '') ||
         snap.topic !== getFullTopic() ||
+        JSON.stringify(snap.materials) !== JSON.stringify(materialPayload()) ||
         snap.hostStyle !== (hostStyle.value || 'neutral') ||
         JSON.stringify([...snap.memberIds].sort()) !== JSON.stringify(sessionMembers.value.map(m=>m.id).sort());
       if (configChanged) {
@@ -2707,19 +2842,7 @@ createApp({
                 loaded.push({ id: 'sec_' + curSectionIdx + '_' + Date.now(), type: 'section_start', content: '📍 ' + secTitle });
                 lastSectionIdx = curSectionIdx;
               }
-              loaded.push({
-                id: 'hist_' + i,
-                type: m.speaker_type === 'user' ? 'user' : 'agent',
-                speakerId: m.speaker_id,
-                speakerName: m.speaker_name,
-                speakerType: m.speaker_type,
-                isHost: m.speaker_id === 'host',
-                color: m.color || '#4f8ef7',
-                name: m.speaker_name,
-                content: m.content,
-                streaming: false,
-                section: (curSectionIdx >= 0 && curSectionIdx < sectionTitles.length) ? sectionTitles[curSectionIdx] : '',
-              });
+              loaded.push(historyMessage(m, i, sectionTitles));
             }
             summaryContent.value = record.summary || '';
             if (record.summary && loaded.at(-1)?.content !== record.summary) {
@@ -2753,8 +2876,8 @@ createApp({
           }
         } catch(e) { console.warn('恢复历史消息失败', e); }
 
-        isPaused.value = true;
-        isDiscussing.value = true;
+        isPaused.value = !['audience_qa','ended'].includes(meetingState.value);
+        isDiscussing.value = isPaused.value;
         currentPage.value = 'chat';
         // 注意：不设 isViewingHistory=true，这是暂停续跑而非历史查看
 
@@ -2764,6 +2887,7 @@ createApp({
         // ⚠️ 绝对不调 streamSse / resume/stream —— 必须等用户点▶才续跑！
         // 之前 bug：此处如果建了 SSE 流，会自动触发续跑并跑完整个议程
 
+        followingChat.value = true;
         // 滚动到底部（nextTick 等 DOM 渲染完再滚）
         await nextTick(() => {
           const el = chatArea.value;
@@ -2790,10 +2914,21 @@ createApp({
     }
 
     async function _doStartDiscussion() {
+      if (!canStart.value) return;
+      const participants = [sessionLeader.value, ...sessionMembers.value];
+      const invalid = participants.filter(agent => !agent || modelError(buildModelConfig(agent)));
+      if (invalid.length) {
+        const names = invalid.map(agent => agent?.name || t('setup.host')).join('、');
+        alert(currentLang.value === 'zh'
+          ? `请为 ${names} 重新选择可用模型`
+          : `Select a configured model for ${names}.`);
+        return;
+      }
       const q = getFullTopic();
       const title = topicTitle.value.trim();
 
       // 重置状态
+      resetLiveControls();
       messages.value = [];
       currentSpeakerBuffers = {};
       meetingId.value = '';
@@ -2824,6 +2959,7 @@ createApp({
           body: JSON.stringify({
             topic: q,
             discussion_title: title || null,
+            materials: materialPayload(),
             tavily_key: tavilyKey.value || null,
             embedding_config: (embConfig.value && embConfig.value.apiKey) ? embConfig.value : null,
             host_style: hostStyle.value || 'neutral',
@@ -2845,23 +2981,12 @@ createApp({
           })
         });
         const createData = await createRes.json();
+        if (!createRes.ok || !createData.meeting_id) {
+          throw new Error(createData.detail || t('chat.error'));
+        }
         meetingId.value = createData.meeting_id;
         // 会议创建后更新快照里的 meetingId
         if (resumeSnapshot.value) resumeSnapshot.value.meetingId = createData.meeting_id;
-
-        // 上传背景材料（新文件 + 历史材料）
-        if (pendingFiles.value.length || historicMaterials.value.length) {
-          statusText.value = t('chat.uploading_materials');
-          if (pendingFiles.value.length) await uploadPendingFiles(createData.meeting_id);
-          // 历史材料直接 POST JSON 注入（不走文件上传接口，内容已提取）
-          for (const m of historicMaterials.value) {
-            await fetch(`${API}/meetings/${createData.meeting_id}/materials/inject`, {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({ name: m.name, content: m.content })
-            });
-          }
-        }
 
         // 初始化嘉宾状态
         guestStatuses.value = guestAgents.map(g => ({ id: g.id, name: g.name, color: g.color, status: 'preparing' }));
@@ -2876,18 +3001,31 @@ createApp({
       } catch (e) {
         isDiscussing.value = false;
         statusText.value = t('chat.error') + ': ' + e.message;
+        if (!meetingId.value) {
+          currentPage.value = 'setup';
+          resumeSnapshot.value = null;
+          alert(statusText.value);
+        }
       }
     }
 
     // ─── 确认议程 → 嘉宾准备 → 开始讨论 ───
     async function confirmAgenda() {
       if (!meetingId.value) return;
+      if (meetingState.value !== 'agenda_confirming') return;
+      isDiscussing.value = true;
       meetingState.value = 'guests_preparing';
       statusText.value = t('chat.guests_preparing');
       // 所有嘉宾置为 preparing
       guestStatuses.value.forEach(g => g.status = 'preparing');
 
-      await streamSse(`${API}/meetings/${meetingId.value}/prepare/stream`);
+      try {
+        await streamSse(API + '/meetings/' + meetingId.value + '/prepare/stream');
+      } catch (e) {
+        statusText.value = e.message;
+        isDiscussing.value = false;
+        if (meetingState.value === 'guests_preparing') meetingState.value = 'agenda_confirming';
+      }
     }
 
     async function regenerateAgenda() {
@@ -2986,9 +3124,22 @@ createApp({
         opts.headers = { 'Content-Type': 'application/json' };
         opts.body = JSON.stringify(body);
       }
-      const res = await fetch(url, opts);
-      if (!res.ok) throw new Error('SSE 连接失败');
-      await readSseStream(res.body.getReader());
+      try {
+        const res = await fetch(url, opts);
+        if (!res.ok) {
+          const error = await res.json().catch(() => ({}));
+          throw new Error(error.detail || t('chat.connection_lost'));
+        }
+        await readSseStream(res.body.getReader());
+        // The preparation stream must close before the next writer starts.
+        if (currentSse === controller && meetingState.value === 'ready' &&
+            (url.endsWith('/prepare/stream') || url.endsWith('/resume/stream'))) {
+          currentSse = null;
+          await startMainDiscussion();
+        }
+      } finally {
+        if (currentSse === controller) currentSse = null;
+      }
     }
 
     async function readSseStream(reader) {
@@ -3040,9 +3191,8 @@ createApp({
           statusText.value = stateLabels[data.state] || data.state;
           if (data.state === 'ready') {
             guestStatuses.value.forEach(g => g.status = 'ready');
-            startMainDiscussion();
           }
-          if (data.state === 'audience_qa' || data.state === 'ended') {
+          if (['agenda_confirming', 'audience_qa', 'ended'].includes(data.state)) {
             // 进入观众互动或结束时，解除 isDiscussing 锁定，允许用户操作
             isDiscussing.value = false;
             isPaused.value = false;
@@ -3106,19 +3256,26 @@ createApp({
           scrollBottom();
           break;
         }
+        case 'followup': {
+          showFollowUp(data);
+          break;
+        }
         case 'message_start': {
           const isHost = data.speaker_type === 'host';
           // 用 data.id（发言ID）做 buffer key，避免同一人连续发言时冲突
           const spkKey = data.id || data.speaker_id || Date.now();
-          const msgId = 'spk_' + spkKey;
+          const msgId = data.id || 'spk_' + Date.now();
           currentSpeakerBuffers[spkKey] = { id: msgId, content: '', speakerId: data.speaker_id };
           messages.value.push({
             id: msgId,
             type: 'agent',
+            speakerId: data.speaker_id,
+            speakerType: data.speaker_type,
+            reply_to: data.reply_to,
             name: data.speaker_name,
             color: data.color,
             isHost,
-            section: meetingAgenda.value?.sections[meetingCurrentSection.value]?.title || '',
+            section: meetingState.value === 'section' ? meetingAgenda.value?.sections?.[meetingCurrentSection.value]?.title : '',
             content: '',
             streaming: true
           });
@@ -3145,12 +3302,20 @@ createApp({
             const msg = messages.value.find(m => m.id === buf.id);
             if (msg) {
               msg.streaming = false;
+              msg.failed = data.failed;
+              if (data.failed) {
+                msg.content = currentLang.value === 'zh' ? '本次发言未完成' : 'Response incomplete';
+              } else if (data.content) {
+                msg.content = data.content;
+              }
               // 如果是总结阶段的主持人发言，记录到 summaryContent
-              if (meetingState.value === 'summary' && msg.isHost) {
-                summaryContent.value = buf.content;
+              if (!data.failed && meetingState.value === 'summary' && msg.isHost) {
+                summaryContent.value = msg.content;
               }
             }
+            delete currentSpeakerBuffers[spkKey];
           }
+          scrollBottom();
           break;
         }
         case 'report_done': {
@@ -3160,6 +3325,8 @@ createApp({
           break;
         }
         case 'error': {
+          if (meetingState.value === 'guests_preparing') meetingState.value = 'agenda_confirming';
+          if (data.code === 'summary_failed' && currentLang.value === 'en') data.msg = 'Summary failed. Discussion saved. Please retry.';
           statusText.value = t('chat.error') + ': ' + (data.msg || t('chat.unknown_error'));
           isDiscussing.value = false;
           break;
@@ -3193,8 +3360,18 @@ createApp({
 
       controlWs.onmessage = (e) => {
         const d = JSON.parse(e.data);
-        if (d.action === 'pause') isPaused.value = true;
-        if (d.action === 'resume') isPaused.value = false;
+        if (d.status === 'error') {
+          statusText.value = d.msg;
+          return;
+        }
+        if (d.action === 'pause') {
+          isPaused.value = true;
+          statusText.value = t('chat.paused');
+        }
+        if (d.action === 'resume') {
+          isPaused.value = false;
+          statusText.value = t('chat.resuming');
+        }
       };
 
       controlWs.onerror = (e) => {
@@ -3220,13 +3397,18 @@ createApp({
     }
 
     function sendControl(action, extra = {}) {
+      const live = currentSse && !currentSse.signal.aborted;
+      if ((action !== 'resume' || live) && controlWs?.readyState !== WebSocket.OPEN) {
+        statusText.value = t('chat.connection_lost');
+        connectControlWs(meetingId.value);
+        return;
+      }
       if (action === 'resume') {
         // resume 需要区分两种场景：
         // 1) SSE 流还活着（对话中暂停）→ 只发 WebSocket resume
         // 2) SSE 流已断开（从配置页返回）→ 需调 resume/stream 重建 SSE 流
         isPaused.value = false;
-        const sseAlive = currentSse && !currentSse.signal?.aborted;
-        if (sseAlive) {
+        if (live) {
           // 场景1：SSE 流还在，只发 WebSocket resume
           if (controlWs && controlWs.readyState === WebSocket.OPEN) {
             controlWs.send(JSON.stringify({ action: 'resume' }));
@@ -3234,15 +3416,14 @@ createApp({
         } else if (meetingId.value) {
           // 场景2：SSE 流断了，用 resume/stream 重建
           streamSse(`${API}/meetings/${meetingId.value}/resume/stream`, 'GET', null).catch(e => {
+            isPaused.value = true;
             console.error('续跑SSE失败', e);
             statusText.value = t('chat.resume_failed');
           });
         }
         return;
       }
-      if (!controlWs || controlWs.readyState !== WebSocket.OPEN) return;
       controlWs.send(JSON.stringify({ action, ...extra }));
-      if (action === 'pause') isPaused.value = true;
     }
 
     function callOnGuest() {
@@ -3251,11 +3432,142 @@ createApp({
       callTarget.value = '';
     }
 
-    function sendFollowUp() {
-      if (!chatInput.value.trim() || isDiscussing.value) return;
-      sendControl('custom_instruction', { instruction: chatInput.value.trim() });
-      messages.value.push({ id: Date.now(), type: 'user', content: chatInput.value.trim() });
+    function historyMessage(m, index, titles) {
+      return {
+        id: m.id || 'hist_' + index,
+        type: m.speaker_type === 'user' ? 'user' : 'agent',
+        speakerId: m.speaker_id, speakerType: m.speaker_type,
+        name: m.speaker_name || '', color: m.color, isHost: m.speaker_type === 'host',
+        section: titles[m.section_idx] || '', content: m.content, streaming: false,
+        phase: m.phase, quote_id: m.quote_id, target: m.target, status: m.status, reply_to: m.reply_to
+      };
+    }
+
+    function guestName(id) {
+      return sessionMembers.value.find(g => g.id === id)?.name || liveText.target;
+    }
+
+    function quotePreview(id) {
+      const msg = messages.value.find(m => m.id === id);
+      if (!msg) return liveText.ask;
+      const speaker = msg.type === 'user' ? t('chat.you') : msg.name;
+      return speaker + ' · ' + msg.content.slice(0, 70);
+    }
+
+    function toggleSaved(id) {
+      const key = 'multi-chat-saved-' + (meetingId.value || historicConfig.value?.meetingId);
+      const ids = savedIds.value.includes(id)
+        ? savedIds.value.filter(saved => saved !== id)
+        : [...savedIds.value, id];
+      localStorage.setItem(key, JSON.stringify(ids));
+      savedIds.value = ids;
+    }
+
+    function jumpToSpeech(id) {
+      const el = document.getElementById('speech-' + id);
+      el?.scrollIntoView({ block: 'center' });
+      el?.querySelector('.msg-bubble')?.animate(
+        [{ boxShadow: '0 0 0 3px var(--blue)' }, { boxShadow: 'none' }], 1100);
+    }
+
+    function quoteSpeech(msg, action) {
+      quoteId.value = msg.id;
+      const others = sessionMembers.value.filter(g => g.id !== msg.speakerId);
+      if (action === 'counter') {
+        followUpTarget.value = others[0]?.id || msg.speakerId;
+        chatInput.value = liveText.counterPrompt;
+      } else {
+        followUpTarget.value = msg.isHost ? sessionMembers.value[0]?.id : msg.speakerId;
+        if (action === 'evidence') chatInput.value = liveText.evidencePrompt;
+      }
+      followUpError.value = '';
+      const selection = window.getSelection();
+      const bubble = document.getElementById('speech-' + msg.id)?.querySelector('.msg-bubble');
+      const excerpt = selection?.toString().trim();
+      if (excerpt && bubble?.contains(selection.anchorNode) && bubble.contains(selection.focusNode)) {
+        const prefix = '“' + excerpt + '” ';
+        if (prefix.length + chatInput.value.length <= 2000) chatInput.value = prefix + chatInput.value;
+      }
+      nextTick(() => inputRef.value?.focus({ preventScroll: true }));
+    }
+
+    function cancelQuote() {
+      quoteId.value = null;
+      followUpError.value = '';
       chatInput.value = '';
+      pendingFollowUp = null;
+    }
+
+    function resetLiveControls() {
+      cancelQuote();
+      savedIds.value = [];
+      followUpTarget.value = '';
+      callTarget.value = '';
+      followingChat.value = true;
+      sendingFollowUp.value = false;
+      summaryContent.value = '';
+    }
+
+    function submitOnEnter(event) {
+      if (event.isComposing) return;
+      event.preventDefault();
+      sendFollowUp();
+    }
+
+    function showFollowUp(data) {
+      const existing = messages.value.find(m => m.id === data.id);
+      if (existing) {
+        // An SSE answer can arrive before the HTTP acknowledgement.
+        if (data.status === 'queued' && existing.status !== 'failed') return;
+        existing.status = data.status;
+      } else {
+        messages.value.push({
+          id: data.id, type: 'user', phase: 'followup', content: data.question,
+          quote_id: data.quote_id, target: data.target, status: data.status
+        });
+        scrollBottom();
+      }
+    }
+
+    async function postFollowUp(request, retry = false) {
+      const mid = meetingId.value;
+      sendingFollowUp.value = true;
+      followUpError.value = '';
+      try {
+        const response = await fetch(API + '/meetings/' + mid + '/followups', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request)
+        });
+        const data = await response.json();
+        if (mid !== meetingId.value) return;
+        if (!response.ok) {
+          followUpError.value = typeof data.detail === 'string' ? data.detail : liveText.error;
+          return;
+        }
+        showFollowUp(data);
+        if (!retry) cancelQuote();
+      } catch {
+        if (mid === meetingId.value) followUpError.value = liveText.error;
+      } finally {
+        if (mid === meetingId.value) sendingFollowUp.value = false;
+      }
+    }
+
+    function sendFollowUp() {
+      const question = chatInput.value.trim();
+      if (!canFollowUp.value || sendingFollowUp.value || !followUpTarget.value || !question) return;
+      if (!pendingFollowUp || pendingFollowUp.question !== question ||
+          pendingFollowUp.target !== followUpTarget.value || pendingFollowUp.quote_id !== quoteId.value) {
+        pendingFollowUp = {
+          id: crypto.randomUUID(), target: followUpTarget.value, question, quote_id: quoteId.value
+        };
+      }
+      return postFollowUp(pendingFollowUp);
+    }
+
+    function retryFollowUp(msg) {
+      if (!canFollowUp.value || sendingFollowUp.value || msg.status !== 'failed') return;
+      return postFollowUp({ id: msg.id, target: msg.target, question: msg.content, quote_id: msg.quote_id }, true);
     }
 
     async function sendAudienceQuestion() {
@@ -3285,10 +3597,17 @@ createApp({
     }
 
     async function generateSummary() {
+      if (isDiscussing.value || meetingState.value !== 'audience_qa') return;
       isDiscussing.value = true;
       summaryContent.value = '';
-      await streamSse(`${API}/meetings/${meetingId.value}/summarize`, 'POST', {});
-      isDiscussing.value = false;
+      try {
+        await streamSse(API + '/meetings/' + meetingId.value + '/summarize', 'POST', {});
+      } catch (e) {
+        statusText.value = e.message;
+      } finally {
+        if (meetingState.value === 'summary') meetingState.value = 'audience_qa';
+        isDiscussing.value = false;
+      }
     }
 
     async function _saveToFile(content, defaultName) {
@@ -3347,10 +3666,16 @@ createApp({
       await _saveToFile(summaryContent.value, `会议总结_${topic}_${ts}.txt`);
     }
 
-    function stopDiscussion() {
-      sendControl('pause');
-      isDiscussing.value = false;
-      statusText.value = t('chat.stopped');
+    async function reconnectMeeting() {
+      if (isDiscussing.value) return;
+      isDiscussing.value = true;
+      try {
+        await viewSession({ id: meetingId.value });
+        await resumeDiscussion();
+      } catch {
+        isDiscussing.value = false;
+        statusText.value = t('chat.resume_failed');
+      }
     }
 
     async function resumeDiscussion() {
@@ -3358,10 +3683,11 @@ createApp({
       if (!hc || !hc.meetingId) return;
       // 立即切换为正常对话页面
       isViewingHistory.value = false;
+      currentSpeakerBuffers = {};
       isDiscussing.value = true;
       isPaused.value = false;
       meetingId.value = hc.meetingId;
-      meetingState.value = 'section';
+      meetingState.value = hc.state;
       statusText.value = t('chat.resuming');
 
       // 恢复嘉宾状态列表（参与者栏）
@@ -3435,7 +3761,8 @@ createApp({
         await streamSse(`${API}/meetings/${hc.meetingId}/resume/stream`, 'GET', null);
       } catch(e) {
         console.error('续跑失败', e);
-        statusText.value = t('chat.resume_failed2');
+        statusText.value = e.message || t('chat.resume_failed2');
+        isViewingHistory.value = true;
         isDiscussing.value = false;
       }
     }
@@ -3450,7 +3777,7 @@ createApp({
         topicContent.value = sp2.content;
         sessionLeader.value = hc.id ? { id: hc.id, name: hc.name, color: hc.color||'#f59e0b', role_prompt: hc.role_prompt||'', platform: hc.platform||'', model: hc.model||'', is_leader: true } : null;
         sessionMembers.value = gc.map(g => ({ id: g.id, name: g.name, color: g.color||'#4f8ef7', role_prompt: g.role_prompt||'', platform: g.platform||'', model: g.model||'', is_leader: false }));
-        historicMaterials.value = (historicConfig.value.materials || []).map(m => ({ name: m.name, content: m.content }));
+        restoreMaterials(historicConfig.value.materials);
         if (historicConfig.value.hostStyle) {
           hostStyle.value = historicConfig.value.hostStyle;
           localStorage.setItem(HOST_STYLE_KEY, historicConfig.value.hostStyle);
@@ -3540,12 +3867,16 @@ createApp({
 
     async function viewSession(s) {
       const res = await fetch(`${API}/history/${s.id}`);
+      if (!res.ok) throw new Error(t('chat.connection_lost'));
       const record = await res.json();
 
       const isEnded = record.state === 'ended';
       const isAudienceQA = record.state === 'audience_qa';
 
       // 恢复配置（从历史记录里的 host_config / guests_config）
+      resetLiveControls();
+      meetingId.value = record.id;
+      savedIds.value = JSON.parse(localStorage.getItem('multi-chat-saved-' + record.id) || '[]');
       const hc = record.host_config || {};
       const gc = record.guests_config || [];
       historicConfig.value = {
@@ -3594,19 +3925,7 @@ createApp({
           lastSectionIdx = curSectionIdx;
         }
 
-        loaded.push({
-          id: 'hist_' + i,
-          type: m.speaker_type === 'user' ? 'user' : 'agent',
-          speakerId: m.speaker_id,
-          speakerName: m.speaker_name,
-          speakerType: m.speaker_type,
-          isHost: m.speaker_id === 'host',
-          color: m.color || '#4f8ef7',
-          name: m.speaker_name,
-          content: m.content,
-          streaming: false,
-          section: (curSectionIdx >= 0 && curSectionIdx < sectionTitles.length) ? sectionTitles[curSectionIdx] : '',
-        });
+        loaded.push(historyMessage(m, i, sectionTitles));
       }
       messages.value = loaded;
 
@@ -3635,9 +3954,9 @@ createApp({
       // 恢复议程（让进度条显示）
       if (record.agenda) {
         const ag = record.agenda;
-        meetingAgenda.value = Array.isArray(ag) ? ag : (ag.sections || []);
+        meetingAgenda.value = Array.isArray(ag) ? { sections: ag } : ag;
         // 已结束的会谈，所有板块都标记完成
-        const totalSections = meetingAgenda.value.length;
+        const totalSections = meetingAgenda.value.sections?.length || 0;
         meetingCurrentSection.value = isEnded ? totalSections : 0;
       }
 
@@ -3662,6 +3981,7 @@ createApp({
       topicContent.value = sp4.content;
 
       // 进入对话页时冻结快照
+      restoreMaterials(record.materials);
       saveSnapshot(record.id);
       currentPage.value = 'chat';
     }
@@ -3683,7 +4003,13 @@ createApp({
 
     async function deleteSession(id) {
       if (!confirm('确定删除这条历史记录？')) return;
-      await fetch(`${API}/history/${id}`, { method: 'DELETE' });
+      const result = await fetch(API + '/history/' + id, { method: 'DELETE' });
+      if (!result.ok) {
+        const error = await result.json().catch(() => ({}));
+        alert(error.detail || t('chat.error'));
+        return;
+      }
+      localStorage.removeItem('multi-chat-saved-' + id);
       sessions.value = sessions.value.filter(s => s.id !== id);
     }
 
@@ -3713,46 +4039,63 @@ createApp({
     const testLoading = ref(false);
     const showModelForm = ref(false);
 
+    function connectionConfig(fields) {
+      const platform = fields.platform || 'custom';
+      return {
+        platform,
+        model: (fields.model || '').trim(),
+        baseUrl: (fields.baseUrl || '').trim() || platformDefaults[platform]?.url || '',
+        apiKey: (fields.apiKey || '').trim()
+      };
+    }
+
+    function modelError(config) {
+      const zh = currentLang.value === 'zh';
+      if (!config.model?.trim()) return zh ? '请先填写模型名称' : 'Enter a model name.';
+      if (config.platform !== 'ollama' && !config.apiKey?.trim()) return zh ? '请填写 API Key' : 'Enter an API key.';
+      if (config.platform === 'custom' && !config.baseUrl?.trim()) return zh ? '请填写模型服务地址' : 'Enter a base URL.';
+      return '';
+    }
+
     async function testModel() {
-      const f = modelForm.value;
-      const isOllama = f.platform === 'ollama';
-      if (!f.model || (!isOllama && !f.apiKey)) {
-        testResult.value = { ok: false, msg: isOllama ? '请先填写模型名称' : '请先填写模型名称和 API Key' };
+      const config = connectionConfig(modelForm.value);
+      const error = modelError(config);
+      if (error) {
+        testResult.value = { ok: false, msg: error };
         return;
       }
       testLoading.value = true;
       testResult.value = null;
       try {
-        const baseUrl = f.baseUrl || platformDefaults[f.platform]?.url || 'https://api.openai.com/v1';
-        const url = baseUrl.replace(/\/$/, '') + '/chat/completions';
-        const resp = await fetch(url, {
+        const resp = await fetch(`${API}/services/test-model`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${f.apiKey}` },
-          body: JSON.stringify({ model: f.model, messages: [{ role:'user', content:'hi' }], max_tokens: 5, stream: false }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(config)
         });
-        if (resp.ok) {
-          testResult.value = { ok: true, msg: '连接成功，可以保存' };
+        const result = await resp.json();
+        if (JSON.stringify(connectionConfig(modelForm.value)) !== JSON.stringify(config)) return;
+        if (resp.ok && result.ok) {
+          testResult.value = { ok: true, msg: currentLang.value === 'zh' ? '连接成功，可以保存' : 'Connected. Ready to save.' };
         } else {
-          const err = await resp.json().catch(() => ({}));
-          testResult.value = { ok: false, msg: `HTTP ${resp.status}：${err?.error?.message || resp.statusText}` };
+          testResult.value = { ok: false, msg: result.error || `HTTP ${resp.status}` };
         }
       } catch(e) {
-        testResult.value = { ok: false, msg: `网络错误：${e.message}` };
+        testResult.value = { ok: false, msg: currentLang.value === 'zh' ? '无法连接后端，请检查服务是否已启动' : 'Could not connect to the backend.' };
       } finally {
         testLoading.value = false;
       }
     }
 
     function saveModel() {
-      if (!modelForm.value.label || !modelForm.value.model || !modelForm.value.apiKey) {
-        alert(t('alert.model_required'));
+      if (!testResult.value?.ok) return;
+      const label = modelForm.value.label.trim();
+      const config = connectionConfig(modelForm.value);
+      const error = modelError(config);
+      if (!label || error) {
+        alert(error || (currentLang.value === 'zh' ? '请填写显示名称' : 'Enter a display name.'));
         return;
       }
-      const m = {
-        label: modelForm.value.label, platform: modelForm.value.platform,
-        model: modelForm.value.model, apiKey: modelForm.value.apiKey,
-        baseUrl: modelForm.value.baseUrl || platformDefaults[modelForm.value.platform]?.url || '',
-      };
+      const m = { label, ...config };
       if (editingModelIdx.value >= 0) {
         userModels.value[editingModelIdx.value] = m;
       } else {
@@ -3795,8 +4138,21 @@ createApp({
       return null;
     }
 
+    function trackChatScroll(event) {
+      const el = event.currentTarget;
+      followingChat.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    }
+
+    function jumpToLatest() {
+      followingChat.value = true;
+      scrollBottom();
+    }
+
     function scrollBottom() {
-      nextTick(() => { if (chatArea.value) chatArea.value.scrollTop = chatArea.value.scrollHeight; });
+      nextTick(() => {
+        const el = chatArea.value;
+        if (el && followingChat.value) el.scrollTop = el.scrollHeight;
+      });
     }
 
     function autoResize(e) {
@@ -3810,11 +4166,11 @@ createApp({
 
     // 表单内容变动时，清除之前的测试结果
     const { watch } = Vue;
-    watch(modelForm, () => { testResult.value = null; }, { deep: true });
+    watch(hostStyle, style => localStorage.setItem(HOST_STYLE_KEY, style));
+    watch(() => connectionConfig(modelForm.value), () => { testResult.value = null; });
 
     onMounted(async () => {
-      // 并行加载，任一失败不影响另一个
-      await Promise.allSettled([loadAgents(), loadSessions()]);
+      await loadSessions();
       // 意外刷新/关闭时，尝试保存当前会谈（同步请求，浏览器会等待完成）
       window.addEventListener('beforeunload', (e) => {
         if (!meetingId.value) return;
@@ -3831,8 +4187,11 @@ createApp({
       isDiscussing, statusText,
       meetingId, meetingState, meetingAgenda, meetingCurrentSection,
       guestStatuses, agendaFeedback, isPaused, callTarget,
+      canFollowUp, followUpTarget, quoteId, sendingFollowUp, followUpError, liveText,
+      savedIds, savedSpeeches, toggleSaved, guestName, quoteSpeech, quotePreview, cancelQuote, submitOnEnter, retryFollowUp,
+      jumpToSpeech, followingChat, trackChatScroll, jumpToLatest,
       confirmAgenda, regenerateAgenda, sendControl, callOnGuest,
-      pendingFiles, historicMaterials, onFileSelect, removePendingFile,
+      pendingFiles, materialsReady, onFileSelect, readMaterial, materialStatus,
       showModal, showModelModal, showTavilyModal, tavilyKey, tavilyKeyInput, saveTavilyKey,
       editingAgent, editingModelIdx,
       form, modelForm, userModels, platformDefaults,
@@ -3840,7 +4199,7 @@ createApp({
       sessionLeader, sessionMembers, leaderAgents, memberAgents, canStart,
       goHome, goSetup, goSetupFromHistory, downloadSummary,
       loadAgents, toggleMember, openAddAgent, openEditAgent, openEditSessionAgent, quickDeleteAgent, saveAgent, deleteAgent,
-      startDiscussion, resumeOrNewMeeting, sendFollowUp, sendAudienceQuestion, generateSummary, saveSummaryTxt, stopDiscussion, confirmLeave, leaveWithSave, leaveWithoutSave, reConfigFromHistory, resumeDiscussion,
+      startDiscussion, resumeOrNewMeeting, sendFollowUp, sendAudienceQuestion, generateSummary, saveSummaryTxt, reconnectMeeting, confirmLeave, leaveWithSave, leaveWithoutSave, reConfigFromHistory, resumeDiscussion,
       viewSession, deleteSession,
       saveModel, editModel, deleteModel, closeModelModal, cancelEditModel, platformIcon, brandLogoUrl, onPlatformChange,
       testResult, testLoading, testModel, showModelForm,

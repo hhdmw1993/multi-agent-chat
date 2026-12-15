@@ -3,3 +3,6 @@ __pycache__/
 *.db-shm
 *.db-wal
 *.db.key
+backend/data/vectors/
+.venv/
+.multi-chat-venv/

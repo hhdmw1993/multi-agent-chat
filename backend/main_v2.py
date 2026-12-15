@@ -23,7 +23,7 @@ from core.meeting_engine import MeetingEngine
 from core.db import upsert_record, get_record, list_records, delete_record
 from utils.file_parser import extract_text, prepare_material
 
-app = FastAPI(title="AI 圆桌会议系统", version="0.2.0")
+app = FastAPI(title="AI 圆桌会议系统", version="0.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -158,12 +158,20 @@ def _role_model(role: dict, default: dict = None) -> dict:
     return config
 
 
+def _appearance(data: dict) -> dict:
+    role = data.get("role")
+    face = data.get("face")
+    return {"role": role if isinstance(role, str) else "",
+            "face": face if type(face) is int and -1 <= face < 8 else None}
+
+
 @app.post("/meetings")
 async def create_meeting(req: CreateMeetingRequest):
     """创建会议，传入议题、嘉宾配置、模型配置"""
     meeting_id = str(uuid.uuid4())
 
     host = HostRole(
+        **_appearance(req.host),
         id="host",
         name=req.host.get("name", "主持人"),
         system_prompt=req.host.get("system_prompt", "你是专业会议主持人。"),
@@ -173,6 +181,7 @@ async def create_meeting(req: CreateMeetingRequest):
 
     guests = [
         GuestRole(
+            **_appearance(g),
             id=g.get("id", str(uuid.uuid4())),
             name=g["name"],
             system_prompt=g.get("system_prompt", ""),
@@ -544,9 +553,9 @@ def list_history():
         hc = r["host_config"] or {}
         gc = r["guests_config"] or []
         participants = [
-            {"name": hc.get("name", "主持"), "color": hc.get("color", "#f5a623"), "is_host": True}
+            {"name": hc.get("name", "主持"), "color": hc.get("color", "#f5a623"), "is_host": True, **_appearance(hc)}
         ] + [
-            {"name": g["name"], "color": g.get("color", "#4f8ef7"), "is_host": False}
+            {"name": g["name"], "color": g.get("color", "#4f8ef7"), "is_host": False, **_appearance(g)}
             for g in gc
         ]
         result.append({
@@ -881,6 +890,7 @@ def _meeting_to_record(m: Meeting) -> dict:
         "materials": [_material_record(item) for item in m.materials],
         "host_config": {
             "id": m.host.id, "name": m.host.name,
+            "role": m.host.role, "face": m.host.face,
             "system_prompt": m.host.system_prompt,
             "model": m.host.model, "color": m.host.color,
             "model_config": model_configs_store.get(m.id, {}).get("host", {})
@@ -888,6 +898,7 @@ def _meeting_to_record(m: Meeting) -> dict:
         "guests_config": [
             {
                 "id": g.id, "name": g.name,
+                "role": g.role, "face": g.face,
                 "system_prompt": g.system_prompt,
                 "model": g.model, "color": g.color,
                 "model_config": model_configs_store.get(m.id, {}).get(g.id, {}),
@@ -953,6 +964,7 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
     # 1. 重建主持人 + 嘉宾角色对象
     hc = record.get("host_config") or {}
     host = HostRole(
+        **_appearance(hc),
         id=hc.get("id", "host"),
         name=hc.get("name", "主持人"),
         system_prompt=hc.get("system_prompt", "你是专业会议主持人。"),
@@ -962,6 +974,7 @@ def _rebuild_meeting_from_record(record: dict, meeting_id: str,
     gc_list = record.get("guests_config") or []
     guests = [
         GuestRole(
+            **_appearance(g),
             id=g.get("id", str(uuid.uuid4())),
             name=g["name"],
             system_prompt=g.get("system_prompt", ""),

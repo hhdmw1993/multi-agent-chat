@@ -11,7 +11,7 @@ Multi-Chat turns one question into a structured AI roundtable: a host creates an
 
 ## What It Does
 
-- Runs multi-agent discussions with a configurable host and role-based guests.
+- Runs multi-agent discussions with a configurable host and role-based guests. Each seat can use a different model or account.
 - Supports OpenAI, DeepSeek, Claude, Gemini, Ollama, and other OpenAI-compatible providers through one model adapter.
 - Generates a discussion agenda from the user's topic before guests speak.
 - Streams guest responses in real time through the meeting interface.
@@ -85,16 +85,20 @@ The backend keeps provider and search keys encrypted separately from meeting his
 ```bash
 cd backend
 pip install -r requirements.txt
-python -m uvicorn main_v2:app --host 0.0.0.0 --port 8001
+python -m uvicorn main_v2:app --host 127.0.0.1 --port 8001
 ```
 
 ### Open Frontend
 
-Open `frontend/index.html` in your browser, or serve the `frontend` directory with any static file server.
+From the repository root, use a second terminal to run `python -m http.server 8080 --bind 127.0.0.1 --directory frontend`. Open [Multi-Chat](http://localhost:8080/). Choose **Example** for a read-only replay that needs no model or API key. Vue loads from the pinned CDN on first use.
+
+The browser stores model profiles (including API keys), saved roles and bookmarks locally. Use a trusted browser and keep using the same address. A directly opened HTML file and the localhost site use separate browser storage.
 
 ### Configure Models
 
-Open **Smart Features → Models** in the top-right corner. Test the connection, then save the model. The backend checks the same streaming API used during meetings.
+Open **Settings → Models** in the top-right corner. Give the connection a unique display name, test it and save. Repeat **Add model** for each connection. There is no fixed profile count in the application. Connection tests send a short request to the selected service.
+
+On the setup screen, choose a model beside each name. **Distribute** cycles through the saved profiles in order, starting with the host. **Apply to all** assigns one connection to the whole panel. Individual choices can still be changed. The name beside a speech identifies the connection used for that turn. Resuming a saved meeting keeps its original connections.
 
 | Field | Example |
 | --- | --- |
@@ -107,11 +111,11 @@ For local Ollama models, no API key is required. Set the base URL to `http://loc
 
 ### Optional Web Search
 
-Enter a Tavily API key under **Smart Features -> Web Search**. When enabled, guests can search for supporting material during preparation, and the host can search when answering follow-up questions.
+Enter a Tavily API key under **Settings → Web Search**. When enabled, guests can search for supporting material during preparation, and the host can search when answering follow-up questions.
 
 ### Optional Vector Memory
 
-Configure an embedding provider under **Smart Features -> Vector Memory**.
+Configure an embedding provider under **Settings → Vector Memory**.
 
 | Platform | Base URL | Model | Dimensions |
 | --- | --- | --- | --- |
@@ -125,21 +129,23 @@ Without an embedding provider, the system falls back to in-memory context and th
 ## How To Use
 
 1. Configure at least one model provider.
-2. Create a new meeting.
-3. Choose the host style and add guests with names and stances.
-4. Enter the discussion topic.
+2. Enter a topic or choose a sample question on the home page.
+3. Select **Set up**. Choose the host style, edit guests and assign a model to each participant.
+4. Attach materials if needed and select **Start meeting**.
 5. Review or revise the generated agenda.
 6. Let guests prepare and speak turn by turn.
 7. During a section or free discussion, choose **Follow up**, **Challenge**, or **Ask for evidence** below a completed speech. Select a guest and submit the question. Paused meetings queue questions until resumed.
 8. Ask final audience questions, then generate and download the summary. If generation fails, the discussion stays available for another attempt.
 
-### Live follow-ups in v0.2
+### Live follow-ups
 
-An answer takes an extra turn after the current speech. Guests keep their scheduled turns. Click the quoted text to revisit the original speech. **Save** bookmarks a speech in the current browser. If the page closes during an answer, open the meeting in history and choose **Continue Chat** to resume pending questions.
+An answer takes an extra turn after the current speech. Guests keep their scheduled turns. Click a quote or a notebook excerpt to revisit the original speech. **Save** bookmarks a speech in the current browser. If the page closes during an answer, open the meeting in history and choose **Resume** to resume pending questions.
 
 The setup screen previews PDF, DOCX, UTF-8 text and Markdown attachments before creating a meeting. It shows how many characters were read and flags the 8,000-character limit per file. Retry or remove any failed attachment before starting.
 
 Run the backend regression suite from the `backend` directory with `python -m unittest discover -s tests`. The tests use temporary databases and simulated model responses.
+
+Run the profile tests from the repository root with `node --test tests/model-profiles.test.js` (Node 22 or later). The frontend itself needs no build step.
 
 ## Architecture
 
@@ -158,7 +164,13 @@ multi-agent-chat/
 │       ├── search_tool.py     # Tavily web search
 │       └── vector_memory.py   # optional vector memory
 ├── frontend/
-│   ├── index.html             # Vue 3 single-file frontend
+│   ├── index.html             # Vue 3 screens and dialogs
+│   ├── app.js                 # session state, streaming and meeting controls
+│   ├── model-profiles.js      # stable model assignment for each seat
+│   ├── roles.js               # local role library and roster
+│   ├── art.js, components.js  # illustrations, portraits, icons and seating
+│   ├── studio.css, controls.css
+│   ├── example.js, i18n.js
 │   └── locales/
 │       ├── en.json
 │       └── zh.json
@@ -179,7 +191,7 @@ multi-agent-chat/
 
 - Add GitHub Actions for linting and test verification.
 - Add issue templates and contribution guidance.
-- Split the large frontend file into maintainable modules.
+- Expand browser regression coverage.
 - Add a demo video or screenshots for the main workflow.
 - Harden secret handling and document local security practices.
 

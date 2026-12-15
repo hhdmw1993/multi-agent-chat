@@ -54,7 +54,13 @@ class Agenda(BaseModel):
 
 # ========== 角色 ==========
 
-class GuestRole(BaseModel):
+class RoleAppearance(BaseModel):
+    # Optional for meetings created before the role editor was introduced.
+    role: str = ""
+    face: Optional[int] = None
+
+
+class GuestRole(RoleAppearance):
     id: str
     name: str
     system_prompt: str
@@ -62,7 +68,7 @@ class GuestRole(BaseModel):
     color: str = "#4f8ef7"
     prepared_arguments: Optional[Dict] = None  # 准备阶段的论点
 
-class HostRole(BaseModel):
+class HostRole(RoleAppearance):
     id: str = "host"
     name: str = "主持人"
     system_prompt: str = "你是一个专业的会议主持人，负责控场、引导讨论、综合总结。"

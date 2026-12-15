@@ -61,6 +61,22 @@ class MeetingTests(unittest.IsolatedAsyncioTestCase):
         m.embedding_config = None
         return m
 
+    async def test_roundtable_roles_survive_archive_and_resume(self):
+        request = CreateMeetingRequest(
+            topic="Panel", host={"name": "Chair", "face": 0, "model_config": {"apiKey": "fake"}},
+            guests=[{"id": "guest", "name": "Casey", "role": "Researcher", "face": 6},
+                    {"id": "legacy", "name": "Old client"}])
+        mid = (await api.create_meeting(request))["meeting_id"]
+        self.addCleanup(api.cleanup_meeting, mid)
+        participants = api.list_history()[0]["participants"]
+        self.assertEqual([p["face"] for p in participants], [0, 6, None])
+        self.assertEqual(participants[1]["role"], "Researcher")
+        restored = api._rebuild_meeting_from_record(api.get_history(mid), mid)
+        self.assertEqual(restored.host.face, 0)
+        self.assertEqual(restored.guests[0].role, "Researcher")
+        self.assertEqual(restored.guests[0].face, 6)
+        self.assertEqual(restored.guests[1].role, "")
+
     async def test_private_credentials_and_restart(self):
         m = await self.create()
         public = json.dumps(api.get_history(m.id))

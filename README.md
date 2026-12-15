@@ -1,151 +1,104 @@
 # Multi-Chat
 
-Local-first multi-agent roundtable discussions for research, product thinking, technical review, and decision support.
+Run an AI roundtable on your own machine. **Choose a different model for each seat**, ask one guest to challenge another’s answer, and export the meeting notes.
 
-Multi-Chat turns one question into a structured AI roundtable: a host creates an agenda, guests prepare from different perspectives, the discussion streams in real time, the user can ask follow-up questions, and the session can be exported as a report.
+[![Multi-Chat. Different models, one roundtable. Watch the 40-second English demo.](docs/media/multi-chat-cover.jpg)](docs/media/multi-chat.mp4)
 
-![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green?logo=fastapi)
-![Vue](https://img.shields.io/badge/Vue_3-CDN-brightgreen?logo=vue.js)
-![License](https://img.shields.io/badge/License-MIT-black)
+[**Quick start**](#quick-start) · [Configure models](#configure-models) · [Run a meeting](#run-a-meeting) · [Architecture](#architecture) · [MP4 · 8.2 MB](docs/media/multi-chat.mp4?raw=true)
 
-## What It Does
+> “Xiaoyu ran into class.” An AI asks why she was late. A researcher asks, **“Was she?”**
+>
+> In this 40-second walkthrough, a teacher and a researcher turn a hidden assumption into a better question. The video uses the English interface and scripted responses.
 
-- Runs multi-agent discussions with a configurable host and role-based guests. Each seat can use a different model or account.
-- Supports OpenAI, DeepSeek, Claude, Gemini, Ollama, and other OpenAI-compatible providers through one model adapter.
-- Generates a discussion agenda from the user's topic before guests speak.
-- Streams guest responses in real time through the meeting interface.
-- Supports audience Q&A after the agenda, with the host assigning guests to answer.
-- Uses Tavily web search optionally during guest preparation and host answers.
-- Adds optional vector memory for richer awareness of prior viewpoints and emotional tone.
-- Saves meeting history locally and exports summaries or full conversation logs.
-
-## Why This Project Exists
-
-Most chat tools optimize for one assistant answering one user. Multi-Chat explores a different workflow: several AI participants can reason from different stances, challenge each other, and help the user compare trade-offs before making a decision.
-
-Useful scenarios include:
-
-- product planning and feature review
-- research question exploration
-- strategy debates and red-team thinking
-- architecture or implementation review
-- writing, brainstorming, and critique sessions
-- personal decision support with multiple perspectives
-
-## Project Status
-
-Multi-Chat is an early-stage open source project, but the core workflow is already usable:
-
-1. configure one or more model providers
-2. create a meeting topic
-3. choose host style and guest roles
-4. generate and revise the agenda
-5. run the streamed discussion
-6. ask follow-up questions
-7. export the session report
-
-The current priority is to make the project easier to install, test, extend, and maintain in the open.
-
-## Quick Start
+## Quick start
 
 ### Docker Compose
 
-The easiest way to run Multi-Chat locally is Docker Compose:
-
 ```bash
+git clone https://github.com/hhdmw1993/multi-agent-chat.git
+cd multi-agent-chat
 docker compose up --build
 ```
 
-Then open:
+Open [Multi-Chat](http://localhost:8080/) and select **EN** in the top right for English. The browser loads Vue from a pinned CDN URL.
 
-- Frontend: `http://localhost:8080`
-- Backend health check: `http://localhost:8001/health`
+- **Explore without a key.** Open **Example** under **Recent meetings**. The built-in replay is in Chinese, including the discussion and notes.
+- **Start a live discussion.** [Connect a model](#configure-models) in **Settings**, then enter a question and select **Set up**. One model is enough to get started.
 
-The backend stores meeting history in a Docker volume named `multi-agent-chat_backend-data`, so local history survives container restarts.
+Check [backend health](http://localhost:8001/health) if the interface cannot connect. Run `docker compose down` to stop both services. The `backend-data` volume keeps meeting history across restarts.
 
-To stop the app:
+### Run without Docker
 
-```bash
-docker compose down
-```
-
-### Prerequisites
-
-- Python 3.11+
-- A modern browser such as Chrome, Edge, or Safari
-- At least one API key for an OpenAI-compatible model provider, or a local Ollama model
-
-### Meeting credentials and backups
-
-The backend keeps provider and search keys encrypted separately from meeting history. On first startup after upgrading, it migrates existing records in one database transaction. The encryption key defaults to a file beside the SQLite database (for example, `/data/meetings.db.key` in Docker). Set `MULTI_CHAT_KEY_FILE` to choose another persistent, backend-only path. Back up this key securely along with the database to retain the ability to resume meetings. Backups made before the migration may contain plaintext credentials.
-
-### Start Backend
+Use Python 3.11+ and a modern browser. From the repository root, start the backend in a Python virtual environment.
 
 ```bash
 cd backend
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python -m uvicorn main_v2:app --host 127.0.0.1 --port 8001
 ```
 
-### Open Frontend
+In a second terminal, serve the frontend from the repository root, then open [Multi-Chat](http://localhost:8080/). No frontend build is required.
 
-From the repository root, use a second terminal to run `python -m http.server 8080 --bind 127.0.0.1 --directory frontend`. Open [Multi-Chat](http://localhost:8080/). Choose **Example** for a read-only replay that needs no model or API key. Vue loads from the pinned CDN on first use.
+```bash
+python -m http.server 8080 --bind 127.0.0.1 --directory frontend
+```
 
-The browser stores model profiles (including API keys), saved roles and bookmarks locally. Use a trusted browser and keep using the same address. A directly opened HTML file and the localhost site use separate browser storage.
+## Configure models
 
-### Configure Models
+Open **Settings → Models**. Give the connection a unique display name, choose a provider, then enter the model ID, base URL and API key if required. Select **Test** and **Save**. Testing sends a short request to the provider. Use **Add model** for additional models or accounts.
 
-Open **Settings → Models** in the top-right corner. Give the connection a unique display name, test it and save. Repeat **Add model** for each connection. There is no fixed profile count in the application. Connection tests send a short request to the selected service.
+| Connection | Provider in the UI | Example model ID | Base URL |
+| --- | --- | --- | --- |
+| Local Ollama | `ollama` | `llama3` | `http://localhost:11434/v1` |
+| OpenAI | `openai` | `gpt-4o-mini` | `https://api.openai.com/v1` |
+| DeepSeek | OpenAI compatible | `deepseek-chat` | `https://api.deepseek.com/v1` |
 
-On the setup screen, choose a model beside each name. **Distribute** cycles through the saved profiles in order, starting with the host. **Apply to all** assigns one connection to the whole panel. Individual choices can still be changed. The name beside a speech identifies the connection used for that turn. Resuming a saved meeting keeps its original connections.
+For Ollama, choose a model installed locally and leave the API key blank. Other connections require a key and an OpenAI-compatible chat completions endpoint. The backend appends `/chat/completions` to the base URL. If the backend runs in Docker, use an address it can reach from inside the container.
 
-| Field | Example |
+### Assign models to participants
+
+| On the setup screen | What happens |
 | --- | --- |
-| Platform | OpenAI, DeepSeek, Claude, Gemini, Ollama |
-| Base URL | `https://api.deepseek.com/v1` |
-| API Key | provider API key |
-| Model Name | `deepseek-chat`, `gpt-4o`, `llama3` |
+| Choose a model beside a name | Only that participant changes models. |
+| **Distribute** | The host gets the first saved profile. Guests take the remaining profiles in order, cycling back to the first as needed. |
+| **Apply to all** | Everyone uses the selected profile. You can still change one person’s model afterward. |
 
-For local Ollama models, no API key is required. Set the base URL to `http://localhost:11434/v1`.
+The connection label appears next to each speaker. When a meeting resumes, it uses the original connections.
 
-### Optional Web Search
+## Run a meeting
 
-Enter a Tavily API key under **Settings → Web Search**. When enabled, guests can search for supporting material during preparation, and the host can search when answering follow-up questions.
+1. **Set the topic.** Enter a question or pick a prompt. Attach a PDF, DOCX, UTF-8 text file or Markdown file if needed. The preview shows how much text was read and flags the 8,000-character limit per file.
+2. **Invite the panel.** Select **Set up**, choose a host style, edit the guest roles and assign models. Select **Start meeting**.
+3. **Review the agenda.** Ask the host for changes or select **Confirm and start**. Guests prepare and their answers stream into the discussion.
+4. **Follow up on a claim.** Select **Follow up** on a completed reply. Write a question or choose **Challenge** or **Ask for evidence**. Pick who should respond. The answer takes an extra turn after the current speaker.
+5. **Keep the result.** Ask final questions during Q&A, then select **End and summarize**. Choose **Export notes** or **Transcript** to download a text file. If the summary fails, the discussion stays available for another attempt.
 
-### Optional Vector Memory
+Select a quote or notebook excerpt to jump back to the original reply. **Save** bookmarks a reply in the current browser. Paused meetings queue questions until the discussion resumes. If the tab closes, reopen the meeting in **History** and select **Resume**.
+
+## Optional services
+
+### Web search
+
+Enter a Tavily API key under **Settings → Web Search**. Guests can search during preparation, and the host can search when answering follow-up questions.
+
+### Vector memory
 
 Configure an embedding provider under **Settings → Vector Memory**.
 
 | Platform | Base URL | Model | Dimensions |
 | --- | --- | --- | --- |
-| Alibaba DashScope | `dashscope.aliyuncs.com/compatible-mode/v1` | `text-embedding-v4` | 1024 |
-| OpenAI | `api.openai.com/v1` | `text-embedding-3-small` | 1536 |
-| Tencent HunYuan | `api.hunyuan.cloud.tencent.com/v1` | `hunyuan-embedding` | 1024 |
+| Alibaba DashScope | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `text-embedding-v4` | 1024 |
+| OpenAI | `https://api.openai.com/v1` | `text-embedding-3-small` | 1536 |
+| Tencent HunYuan | `https://api.hunyuan.cloud.tencent.com/v1` | `hunyuan-embedding` | 1024 |
 | Custom | manual entry | manual entry | custom |
 
 Without an embedding provider, the system falls back to in-memory context and the main discussion flow still works.
 
-## How To Use
+## Local data and backups
 
-1. Configure at least one model provider.
-2. Enter a topic or choose a sample question on the home page.
-3. Select **Set up**. Choose the host style, edit guests and assign a model to each participant.
-4. Attach materials if needed and select **Start meeting**.
-5. Review or revise the generated agenda.
-6. Let guests prepare and speak turn by turn.
-7. During a section or free discussion, choose **Follow up**, **Challenge**, or **Ask for evidence** below a completed speech. Select a guest and submit the question. Paused meetings queue questions until resumed.
-8. Ask final audience questions, then generate and download the summary. If generation fails, the discussion stays available for another attempt.
+The browser stores model profiles (including API keys), saved roles and bookmarks locally. Use a trusted browser and the same site address each time. Remote models, search and embedding services receive the data sent to them during a meeting.
 
-### Live follow-ups
-
-An answer takes an extra turn after the current speech. Guests keep their scheduled turns. Click a quote or a notebook excerpt to revisit the original speech. **Save** bookmarks a speech in the current browser. If the page closes during an answer, open the meeting in history and choose **Resume** to resume pending questions.
-
-The setup screen previews PDF, DOCX, UTF-8 text and Markdown attachments before creating a meeting. It shows how many characters were read and flags the 8,000-character limit per file. Retry or remove any failed attachment before starting.
-
-Run the backend regression suite from the `backend` directory with `python -m unittest discover -s tests`. The tests use temporary databases and simulated model responses.
-
-Run the profile tests from the repository root with `node --test tests/model-profiles.test.js` (Node 22 or later). The frontend itself needs no build step.
+The backend keeps provider and search keys encrypted separately from meeting history. On first startup after upgrading, it migrates existing records in one database transaction. The encryption key defaults to a file beside the SQLite database (for example, `/data/meetings.db.key` in Docker). Set `MULTI_CHAT_KEY_FILE` to choose another persistent, backend-only path. Back up this key securely along with the database to retain the ability to resume meetings. Backups made before the migration may contain plaintext credentials.
 
 ## Architecture
 
@@ -174,6 +127,7 @@ multi-agent-chat/
 │   └── locales/
 │       ├── en.json
 │       └── zh.json
+├── docs/media/               # English walkthrough and cover
 └── README.md
 ```
 
@@ -187,17 +141,22 @@ multi-agent-chat/
 | Search | Tavily API, optional |
 | Memory | ChromaDB/vector embeddings, optional |
 
+## Tests
+
+Run the backend regression suite from the `backend` directory with `python -m unittest discover -s tests`. The tests use temporary databases and simulated model responses.
+
+Run the profile tests from the repository root with `node --test tests/model-profiles.test.js` (Node 22 or later).
+
 ## Roadmap
 
 - Add GitHub Actions for linting and test verification.
 - Add issue templates and contribution guidance.
 - Expand browser regression coverage.
-- Add a demo video or screenshots for the main workflow.
 - Harden secret handling and document local security practices.
 
 ## Contributing
 
-Issues, ideas, and pull requests are welcome. The most useful contributions right now are:
+Issues, ideas and pull requests are welcome. These are good places to start.
 
 - installation fixes across macOS, Windows, and Linux
 - model provider compatibility improvements

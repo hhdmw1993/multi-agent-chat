@@ -1,0 +1,119 @@
+/* Use the same paper, type and ink as the project homepage. */
+.replay { --sage: #e7eee4; --muted: #58675f; background: #fdfcf7 }
+.replay .wrap { max-width: 1130px }
+.replay .mast { min-height: 78px }
+.replay .wordmark { font-size: 29px }
+.replay .github { gap: 7px }
+.replay .mast button { padding: 10px 3px }
+.workspace { display: grid; grid-template-columns: 25% 1fr; column-gap: 6.5%; align-items: start; padding: 38px 0 66px }
+.workspace aside { padding-top: 5px }
+#scene { width: 100%; border-bottom: 1.5px solid var(--ink) }
+#examples-title { font: 600 15px/1.5 var(--sans); margin: 26px 0 12px; letter-spacing: 0; color: var(--text) }
+#examples { display: grid; gap: 8px }
+.choice { display: block; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: #fffefa }
+.choice strong { display: flex; gap: 9px; align-items: center; font-size: 15px; font-weight: 650; color: var(--green) }
+.choice svg { width: 19px; height: 19px }
+.choice span { display: block; margin-top: 5px; font-size: 14px; font-weight: 500; line-height: 1.5; text-wrap: pretty }
+.choice[aria-current] { background: var(--sage); border-color: #b4c9b8 }
+.choice[aria-current] strong::after { content: ''; background: var(--green); border-radius: 50%; width: 7px; height: 7px; margin-left: auto }
+.choice:hover { border-color: var(--green); color: var(--ink) }
+#room { min-width: 0; max-width: 730px }
+.tools, #controls, .byline, .workspace button { display: flex; align-items: center }
+.workspace button { gap: 8px; font-weight: 600; font-size: 15px; min-height: 40px }
+.workspace button svg { flex: none }
+.tools { justify-content: space-between; gap: 10px }
+#mode { font-size: 11px; letter-spacing: .11em; color: #9c481f }
+#mode::before { width: 22px }
+#notes { color: var(--green) }
+#notes:hover, .previous:hover, .transcript:hover { color: var(--orange) }
+#topic { white-space: normal; font-size: clamp(32px,3.2vw,42px); letter-spacing: -.035em; line-height: 1.13; margin: 12px 0 18px; outline: none }
+:lang(zh) #topic { font-family: var(--serif), "Songti SC", "SimSun", serif; line-height: 1.4; font-size: clamp(28px,2.65vw,36px); letter-spacing: .01em }
+#agenda { display: flex; gap: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+#agenda .step { font-weight: 500; font-size: 14px; color: var(--muted); line-height: 1.2 }
+.step span { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; border: 1px solid #aab9ad; font-size: 13px; flex: none }
+.step + .step::before { content: ''; height: 1px; width: clamp(18px, 3.5vw, 50px); margin: 0 7px 0 15px; background: #cbd7c9 }
+#agenda .step[aria-current], #agenda .step:hover { color: var(--green); font-weight: 650 }
+.step[aria-current] span { background: var(--green); color: white; border-color: transparent }
+#content { padding-block: 9px 15px }
+.speech { display: flex; gap: 15px; padding-block: 14px; border-radius: 8px; scroll-margin: 20px }
+.speech:focus { outline: 2px solid #d79155; outline-offset: 5px; background: #fdf4e7 }
+.portrait { flex: none; width: 48px; height: 48px; display: grid; place-items: center; background: var(--sage); border-radius: 50%; overflow: hidden }
+.portrait img { width: 100% }
+.words { min-width: 0; flex: 1 }
+.byline { gap: 9px; align-items: center; min-height: 30px }
+.byline strong { font-size: 16px; font-weight: 650 }
+.role, .byline time { font-size: 13px; color: var(--muted) }
+.model { padding: 1px 7px; font-size: 12px; color: #285944; background: #edf1e7; border-radius: 5px }
+.byline time { font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums }
+.workspace .bookmark { width: 38px; justify-content: center; color: var(--muted); flex: none }
+.bookmark svg { width: 19px; height: 19px }
+.bookmark:hover, .bookmark[aria-pressed=true] { color: var(--green) }
+.bookmark[aria-pressed=true] svg { fill: currentColor }
+.words p, .report p { color: var(--ink); font-size: 17px; line-height: 1.65; margin-top: 4px; text-wrap: pretty }
+.words strong { font-weight: 650 }
+.workspace .quote { width: 100%; padding: 7px 11px; margin: 9px 0; min-height: 36px; border-left: 2px solid #92b39e; background: #f1f2e9; color: var(--text); font-size: 13px; font-weight: 500; border-radius: 0 7px 7px 0; text-align: left }
+.quote span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.workspace .quote:hover { background: #e4ebdf; color: var(--green) }
+.question { margin: 10px 0 10px auto; max-width: 85%; width: fit-content; min-width: min(85%, 310px); background: #e7efe6; border-radius: 16px 16px 2px 16px; padding: 14px 20px }
+.question .byline strong { font-size: 13px; color: var(--green) }
+.question .quote { background: #fafbf5af; margin-top: 2px }
+.workspace .reveal { margin: 8px 0 -3px; color: var(--green); font-size: 14px; text-decoration: underline; text-underline-offset: 3px }
+#controls { gap: 14px; border-top: 1px solid var(--line); padding-top: 19px; justify-content: space-between }
+#controls .button { padding: 11px 21px; margin-left: auto }
+.previous svg { transform: rotate(180deg) }
+.report h2 { margin-top: 15px; font-size: 29px }
+.report h3 { margin: 19px 0 3px; color: var(--green); font-size: 16px }
+.report { padding-bottom: 8px }
+.report .hint { font-size: 14px; color: var(--muted) }
+.report .quote span { white-space: normal; line-height: 1.6; font-size: 15px }
+@media (max-width: 1000px) {
+  .workspace { grid-template-columns: 26% 1fr; gap: 4.5%; padding-top: 28px }
+  .choice { padding: 12px }
+  .choice span { font-size: 13px }
+}
+@media (max-width: 800px) {
+  .workspace { display: block; padding-top: 16px }
+  .replay .mast { min-height: 64px }
+  #scene, #examples-title, .choice span, .choice[aria-current] strong::after { display: none }
+  .workspace aside { padding: 0 0 15px }
+  #examples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
+  .choice { padding: 10px 0; border-radius: 12px }
+  .choice strong { font-size: 14px; gap: 6px; justify-content: center }
+  .choice svg { width: 17px }
+  #topic { margin-top: 5px }
+}
+@media (max-width: 540px) {
+  .replay .wordmark { font-size: 23px }
+  .replay .mast nav { gap: 11px; font-size: 13px }
+  .replay .github { gap: 3px; padding: 6px 9px }
+  .choice strong, #notes { font-size: 13px }
+  .choice strong { gap: 4px }
+  #mode { font-size: 10px; letter-spacing: .055em; gap: 6px }
+  #mode::before { width: 14px }
+  #topic { font-size: 28px; line-height: 1.15; margin-bottom: 11px }
+  :lang(zh) #topic { font-size: 24px }
+  #agenda { justify-content: space-between; gap: 6px; padding-bottom: 8px }
+  #agenda .step { font-size: 12px; gap: 5px }
+  .step span { width: 19px; height: 19px; font-size: 11px }
+  .step + .step::before, .byline time { display: none }
+  .portrait { width: 36px; height: 36px }
+  .speech { gap: 10px; padding-block: 12px }
+  .byline { gap: 6px }
+  .byline strong, .words p, .report p { font-size: 15px }
+  .role { font-size: 12px }
+  .model { font-size: 11px; padding: 1px 5px }
+  .workspace .bookmark { margin-left: auto }
+  .workspace .quote { padding: 6px 8px; font-size: 12px }
+  .question { max-width: 90%; padding: 11px 15px }
+  #controls { padding-top: 14px }
+  #controls button { font-size: 14px; gap: 5px }
+  #controls .button { padding: 11px 15px }
+}
+@media (max-width: 370px) {
+  #mode::before, .choice svg, .previous svg { display: none }
+  .replay .wordmark { font-size: 21px }
+  #mode { font-size: 9px }
+  .byline { gap: 4px }
+  #agenda .step { gap: 3px; font-size: 11px }
+  #controls button { font-size: 13px }
+}

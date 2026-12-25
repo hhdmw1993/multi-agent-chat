@@ -43,9 +43,11 @@ h1 svg { position: absolute; left: 22%; bottom: -.16em; height: .24em; width: 77
 .actions a { gap: 9px }
 .button { border-radius: 32px; background: var(--green); color: white; padding: 15px 23px }
 .button:hover, #play:hover { background: #133c2f; color: white }
-.button span { padding-left: 14px; margin-left: 6px; border-left: 1px solid #80a491; color: #e2ead7; line-height: 1.2; font-size: .88em; font-variant-numeric: tabular-nums }
-.button svg, #play svg { fill: currentColor; stroke: none }
-.local { color: var(--green) }
+.watch { color: var(--green) }
+.watch span { padding-left: 10px; border-left: 1px solid #b9c5b9; color: var(--text); line-height: 1.2; font-size: .88em; font-variant-numeric: tabular-nums }
+.watch svg, #play svg { fill: currentColor; stroke: none }
+.lead .try-note { width: 100%; margin-top: 12px; font-size: 14px }
+.replay-link { grid-column: 1 / -1; justify-self: start }
 .scene { padding-top: 16px }
 .scene img { width: 100% }
 .scene figcaption { border-top: 2px solid #365040; display: flex; margin: -1px 0 0; justify-content: space-evenly; text-align: center; font-size: 14px }
@@ -131,7 +133,8 @@ footer .wordmark { font-size: 23px; gap: 7px }
   .button { padding: 13px 17px }
   .actions { font-size: 14px; gap: 17px }
   .actions a { gap: 6px }
-  .button span { padding-left: 9px; margin-left: 4px }
+  .watch span { padding-left: 7px }
+  .lead .try-note { font-size: 13px }
   .scene { margin-top: 32px }
   .scene span { font-size: 11px }
   .scene b { font-size: 17px }
@@ -141,6 +144,6 @@ footer .wordmark { font-size: 23px; gap: 7px }
   footer { gap: 18px; flex-wrap: wrap }
 }
 @media (max-width: 350px) {
-  .button span { display: none }
+  .watch span { display: none }
   .scene span { font-size: 10px }
 }

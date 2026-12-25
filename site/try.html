@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbfaf4">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Try a roundtable · Multi-Chat</title>
+  <meta name="description" content="Explore a coffee shop decision, a classroom exercise or a career change in English or Chinese. Follow quotes and save the notes. No installation or API key required.">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css?v=d1f72503e353">
+  <link rel="stylesheet" href="./try.css">
+  <script defer src="./art.js"></script>
+  <script defer src="./example.js"></script>
+  <script defer src="./try.js"></script>
+</head>
+<body class="replay">
+  <header class="wrap mast">
+    <a href="./" class="wordmark"><img src="./mark.svg" width="36" height="32" alt="">Multi-Chat</a>
+    <nav>
+      <button type="button" id="language" lang="zh-CN">中文</button>
+      <a class="github" href="./#start"><span id="local">Run locally</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+      </a>
+    </nav>
+  </header>
+  <div class="wrap workspace">
+    <aside aria-labelledby="examples-title">
+      <img id="scene" width="1140" height="504" alt="" hidden>
+      <h2 id="examples-title">Example meetings</h2>
+      <nav id="examples" aria-labelledby="examples-title"></nav>
+    </aside>
+    <main id="room">
+      <p id="fallback">This interactive demo needs JavaScript. <a class="text-link" href="./#demo">Watch the video instead</a></p>
+      <div id="meeting" hidden>
+        <div class="tools">
+          <span class="kicker" id="mode"></span>
+          <button id="notes" type="button"></button>
+        </div>
+        <h1 tabindex="-1" id="topic"></h1>
+        <nav id="agenda"></nav>
+        <div id="content"></div>
+        <div id="controls"></div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

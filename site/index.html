@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fbfaf4">
   <title>Multi-Chat — Different models. One roundtable.</title>
-  <meta name="description" content="Run an AI roundtable locally. Choose a model for each guest, challenge a claim and export your notes. Watch the 40-second demo.">
+  <meta name="description" content="Try three interactive roundtables without installing anything or entering an API key. Run your own discussion locally with a different model for each seat.">
   <link rel="canonical" href="https://hhdmw1993.github.io/multi-agent-chat/">
   <meta property="og:title" content="Multi-Chat — Different models. One roundtable.">
   <meta property="og:description" content="Should I open a coffee shop? Watch four AI models turn a debate about rent and demand into a five-day test.">
@@ -13,7 +13,7 @@
   <meta property="og:url" content="https://hhdmw1993.github.io/multi-agent-chat/">
   <meta property="og:image" content="https://hhdmw1993.github.io/multi-agent-chat/media/multi-chat-cover.jpg">
   <link rel="icon" type="image/svg+xml" href="./mark.svg">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=d1f72503e353">
   <script defer src="./art.js"></script>
   <script defer src="./site.js"></script>
 </head>
@@ -38,12 +38,13 @@
         <h1 id="headline">Different models.<br><em>One roundtable.<svg viewBox="0 0 340 20" preserveAspectRatio="none" aria-hidden="true"><path d="M3 14Q157 -1 337 9Q303 9 270 17"/></svg></em></h1>
         <p>Give each AI a role and a model. Ask one guest to challenge another’s answer, then take the meeting notes with you.</p>
         <div class="actions">
-          <a class="button" id="watch" href="#demo">
+          <a class="button" href="./try.html">Try online <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h16m-7-7 7 7-7 7"/></svg></a>
+          <a class="watch" id="watch" href="#demo">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2Q4 1 5 1.6L18 9Q19 10 18 11L5 18.4Q4 19 4 18Z"/></svg>
             Watch demo <span>0:40</span>
           </a>
-          <a class="local" href="#start">Run locally <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-7-7 7 7 7-7"/></svg></a>
         </div>
+        <p class="try-note">Three examples. No installation or API key required.</p>
       </div>
       <figure class="scene">
         <img id="illustration" width="1140" height="504" alt="A founder, a finance expert and a marketer discussing a coffee shop at a round table." hidden>
@@ -96,6 +97,7 @@
           <p>Zhou, the marketer (Gemma), suggests selling a small batch first. The viewer quotes Zhou and asks, “What if I ran a pop-up first?” Zhou suggests trying five weekday mornings and using stamp cards to count repeat buyers.</p>
           <p>Su He summarizes the plan. Test the pop-up, track repeat visits and check whether sales would cover rent and other costs before signing a lease. The viewer exports the notes as a text file.</p>
         </details>
+        <a class="text-link replay-link" href="./try.html?case=coffee">Try the coffee shop discussion →</a>
       </div>
     </section>
 

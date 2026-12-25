@@ -2,9 +2,11 @@
 
 Run an AI roundtable on your own machine. **Choose a different model for each seat**, ask one guest to challenge another’s answer, and export the meeting notes.
 
-[![Multi-Chat. Different models, one roundtable. Watch the 40-second English demo.](docs/media/multi-chat-cover.jpg)](docs/media/multi-chat.mp4)
+English · [简体中文](README.zh-CN.md) · [Website](https://hhdmw1993.github.io/multi-agent-chat/) · [Watch the 40-second demo](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-[**Quick start**](#quick-start) · [Configure models](#configure-models) · [Run a meeting](#run-a-meeting) · [Architecture](#architecture) · [MP4 · 8.2 MB](docs/media/multi-chat.mp4?raw=true)
+[![Multi-Chat. Different models, one roundtable. Watch the 40-second English demo.](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+
+[**Quick start**](#quick-start) · [Configure models](#configure-models) · [Run a meeting](#run-a-meeting) · [Architecture](#architecture) · [Download MP4 · 8.2 MB](docs/media/multi-chat.mp4?raw=true)
 
 > “Xiaoyu ran into class.” An AI asks why she was late. A researcher asks, **“Was she?”**
 >
@@ -128,7 +130,10 @@ multi-agent-chat/
 │       ├── en.json
 │       └── zh.json
 ├── docs/media/               # English walkthrough and cover
-└── README.md
+├── site/                     # static website and video player
+├── scripts/build_site.py     # assembles public files for GitHub Pages
+├── README.md
+└── README.zh-CN.md
 ```
 
 ## Tech Stack
@@ -145,11 +150,12 @@ multi-agent-chat/
 
 Run the backend regression suite from the `backend` directory with `python -m unittest discover -s tests`. The tests use temporary databases and simulated model responses.
 
-Run the profile tests from the repository root with `node --test tests/model-profiles.test.js` (Node 22 or later).
+From the repository root, run `node --test tests/*.test.js` (Node 22 or later) for model assignments and `python -m unittest discover -s tests` for the static site and README links.
+
+To preview the website, run `python scripts/build_site.py _site` with a new output directory, then `python -m http.server 8081 --bind 127.0.0.1 --directory _site`. Open [the preview](http://127.0.0.1:8081/). GitHub Actions runs the checks on pull requests to `main` and publishes only the assembled static files after the checks pass on `main`.
 
 ## Roadmap
 
-- Add GitHub Actions for linting and test verification.
 - Add issue templates and contribution guidance.
 - Expand browser regression coverage.
 - Harden secret handling and document local security practices.

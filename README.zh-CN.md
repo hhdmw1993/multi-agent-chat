@@ -1,10 +1,12 @@
 # Multi-Chat
 
-在本机开一场 AI 圆桌会谈。**主持人和每位嘉宾都能单独选模型**。您可以引用一段发言，请另一位嘉宾反驳或补充证据，最后导出纪要和讨论全文。
+**别只问一个 AI，让多个 AI 互相质疑。**
+
+Multi-Chat 是一款帮您发现决策盲点的 AI 圆桌工具。给每位嘉宾分配角色和模型，选中一条建议，请另一位嘉宾反驳或给出依据。顺着分歧，找出做决定前还需要验证的假设。
 
 [English](README.md) · 简体中文 · [**在线体验**](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh) · [项目官网](https://hhdmw1993.github.io/multi-agent-chat/) · [观看 40 秒演示](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-**无需安装，无需密钥。** 直接体验[开咖啡店](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=coffee)、[培养批判性思维](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=education)或[转行做产品经理](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=career)。点击引用回看原话，收藏发言后可连同纪要一起导出。三个案例均为中英文预设回放，不调用模型。
+**无需安装，无需密钥。** 直接体验[开咖啡店](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=coffee)、[培养批判性思维](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=education)或[转行做产品经理](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=career)。三个案例均为中英文预设回放，不调用模型。
 
 [![Multi-Chat，点击观看 40 秒咖啡店案例英文演示。](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
@@ -12,9 +14,9 @@
 
 > **“我有 10 万元，值得开一家咖啡店吗？”**
 >
-> 创业者认为车站的通勤族会成为常客。财务嘉宾提醒，即使一杯咖啡也没卖出去，租金也得照付。您追问“先开快闪店怎么样？”后，营销嘉宾提出了一个为期五天的试卖计划。
+> 创业者看好车站的早高峰客流，财务嘉宾担心从第一天就要付租金。**路过的人多，回头客就一定多吗？** 营销嘉宾建议先在早高峰试卖五个工作日，用集点卡统计回头客，再决定要不要签租约。
 >
-> 视频使用英文界面和预先编写的回答。官网可直接体验示例。想用自己的议题和模型开会，请在本机运行。
+> 视频使用英文界面和预设回答。想讨论自己的问题，请在本机运行 Multi-Chat 并接入模型。会后可导出纪要和讨论全文。
 
 ## 快速开始
 

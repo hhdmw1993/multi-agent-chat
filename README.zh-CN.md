@@ -4,13 +4,15 @@
 
 [English](README.md) · 简体中文 · [项目官网](https://hhdmw1993.github.io/multi-agent-chat/) · [观看 40 秒演示](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-[![Multi-Chat，多个模型围坐一桌。点击观看 40 秒英文演示。](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+[![Multi-Chat，点击观看 40 秒咖啡店案例英文演示。](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-[**快速开始**](#快速开始) · [配置模型](#配置模型) · [主持一场会谈](#主持一场会谈) · [数据与备份](#数据与备份) · [下载 MP4 · 8.2 MB](docs/media/multi-chat.mp4?raw=true)
+[**快速开始**](#快速开始) · [配置模型](#配置模型) · [主持一场会谈](#主持一场会谈) · [数据与备份](#数据与备份) · [下载 MP4 · 9.9 MB](docs/media/multi-chat.mp4?raw=true)
 
-> “小雨跑进了教室。”AI 问她为什么迟到，研究者却问了一句，**“原文说她迟到了吗？”**
+> **“我有 10 万元，值得开一家咖啡店吗？”**
 >
-> 演示中，一位教师和一位研究者从这个问题出发，改写了一道课堂提问。视频使用英文界面和预先编写的回答。官网只展示产品和视频，实际会谈在本机启动。
+> 创业者认为车站的通勤族会成为常客。财务嘉宾提醒，即使一杯咖啡也没卖出去，租金也得照付。您追问“先开快闪店怎么样？”后，营销嘉宾提出了一个为期五天的试卖计划。
+>
+> 视频使用英文界面和预先编写的回答。官网只展示产品和视频，实际会谈在本机启动。
 
 ## 快速开始
 

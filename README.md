@@ -1,10 +1,12 @@
 # Multi-Chat
 
-Run an AI roundtable on your own machine. **Choose a different model for each seat**, ask one guest to challenge another’s answer, and export the meeting notes.
+**Stop asking one AI. Let several challenge each other.**
+
+Multi-Chat lets you test a decision at an AI roundtable. Give each guest a role and a model, then pick a claim and ask another guest to challenge it. See where they disagree and what to verify before you act.
 
 English · [简体中文](README.zh-CN.md) · [**Try online**](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en) · [Website](https://hhdmw1993.github.io/multi-agent-chat/) · [Watch the 40-second demo](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-**No installation or API key needed.** Try [opening a coffee shop](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=coffee), [teaching critical thinking](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=education) or [changing careers](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=career). Follow a quote, bookmark a point and export the notes. The examples use scripted responses in English and Chinese.
+**Try a scripted roundtable in English or Chinese.** Explore [opening a coffee shop](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=coffee), [teaching critical thinking](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=education) or [changing careers](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=career). No installation or API key required.
 
 [![Multi-Chat. Watch the 40-second coffee shop demo in English.](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
@@ -12,9 +14,9 @@ English · [简体中文](README.zh-CN.md) · [**Try online**](https://hhdmw1993
 
 > **“I have 100,000 yuan. Should I open a coffee shop?”**
 >
-> A founder sees potential regulars in the morning rush. A finance expert points out that rent is due even if no one buys a cup. Watch the panel turn a question about a pop-up into a five-day test.
+> A founder sees potential customers in the morning rush. A finance expert points out that rent is due from day one. **How many commuters would come back for a second cup?** The marketer suggests a five-day pop-up with stamp cards to find out before signing a lease.
 >
-> The demo uses the English interface and scripted responses.
+> The video uses scripted responses. To ask your own questions, run Multi-Chat locally and connect your models. You can export both the notes and the full discussion.
 
 ## Quick start
 

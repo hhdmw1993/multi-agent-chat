@@ -34,10 +34,10 @@ nav { gap: clamp(18px, 2.8vw, 40px); font-size: 15px; font-weight: 600 }
 .github:hover { border-color: var(--orange) }
 .hero { display: grid; grid-template-columns: 48% 52%; align-items: center; padding-block: clamp(70px, 6.8vw, 105px) clamp(78px, 7.4vw, 114px) }
 h1, h2 { font-family: var(--serif); font-weight: 700; text-wrap: balance }
-h1 { font-size: min(5.42vw, 77px); line-height: 1.045; letter-spacing: -.05em; white-space: nowrap }
+h1 { font-size: min(4.45vw, 63px); line-height: 1.085; letter-spacing: -.045em }
 em { color: var(--green) }
-h1 em { position: relative; letter-spacing: -.048em }
-h1 svg { position: absolute; left: 22%; bottom: -.16em; height: .24em; width: 77%; stroke-width: 4.5; stroke: #dd8c53 }
+h1 em { display: block; width: fit-content; position: relative }
+h1 svg { position: absolute; right: 1%; bottom: -.16em; height: .24em; width: 53%; stroke-width: 4.5; stroke: #dd8c53 }
 .lead p { margin-top: 35px; width: 89%; max-width: 465px; font-size: clamp(17px, 1.38vw, 20px); line-height: 1.55 }
 .actions { gap: 29px; margin-top: 32px; font-weight: 600; font-size: 16px }
 .actions a { gap: 9px }
@@ -111,7 +111,8 @@ footer .wordmark { font-size: 23px; gap: 7px }
   .guide { display: none }
   .hero, .tour, .start { grid-template-columns: 100%; padding-block: 48px; gap: 0 }
   .hero { text-align: center }
-  h1 { font-size: min(11vw,68px) }
+  h1 { font-size: min(9.5vw,64px) }
+  h1 em { margin-inline: auto }
   .lead p { width: 96%; margin: 26px auto 0 }
   .actions { margin-top: 22px; justify-content: center }
   .scene { padding: 0; margin: 38px auto 0; max-width: 530px }

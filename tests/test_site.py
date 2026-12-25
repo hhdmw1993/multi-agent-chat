@@ -1,6 +1,7 @@
 """Regression checks for the public demo and its two README entry points."""
 
 import filecmp
+import hashlib
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -73,17 +74,24 @@ class SiteTests(unittest.TestCase):
         self.assertIn("poster", video)
         source, = self.page.tags("source")
         self.assertEqual(source["type"], "video/mp4")
-        self.assertEqual(urljoin(SITE, source["src"]), SITE + VIDEO)
-        self.assertTrue(any("download" in a and a["href"] == source["src"] for a in self.page.tags("a")))
+        for path, url in [(VIDEO, source["src"]), ("demo-poster.jpg", video["poster"])]:
+            # A replacement at the same path must also invalidate cached copies.
+            with (self.site / path).open("rb") as stream:
+                version = hashlib.file_digest(stream, "sha256").hexdigest()[:12]
+            self.assertEqual(urljoin(SITE, url), f"{SITE}{path}?v={version}")
+        video_links = [a for a in self.page.tags("a") if a.get("href") == source["src"]]
+        self.assertTrue(any("download" not in a for a in video_links))
+        self.assertTrue(any("download" in a for a in video_links))
         self.assertTrue(filecmp.cmp(ROOT / "docs" / VIDEO, self.site / VIDEO, shallow=False))
 
     def test_both_readmes_open_the_player_and_offer_a_download(self):
+        size_mb = (self.site / VIDEO).stat().st_size / 1_000_000
         for name, language_link in [("README.md", "README.zh-CN.md"), ("README.zh-CN.md", "README.md")]:
             with self.subTest(name=name):
                 body = (ROOT / name).read_text(encoding="utf-8")
                 cover = re.search(r"\[!\[.*?\]\(docs/media/multi-chat-cover\.jpg\)\]\(([^)]+)\)", body)
                 self.assertIsNotNone(cover)
                 self.assertEqual(cover.group(1), SITE + "#demo")
-                self.assertIn("](docs/media/multi-chat.mp4?raw=true)", body)
+                self.assertIn(f"{size_mb:.1f} MB](docs/media/multi-chat.mp4?raw=true)", body)
                 self.assertIn(f"]({language_link})", body)
                 self.assertNotIn("](docs/media/multi-chat.mp4)", body)

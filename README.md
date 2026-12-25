@@ -4,13 +4,15 @@ Run an AI roundtable on your own machine. **Choose a different model for each se
 
 English · [简体中文](README.zh-CN.md) · [Website](https://hhdmw1993.github.io/multi-agent-chat/) · [Watch the 40-second demo](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-[![Multi-Chat. Different models, one roundtable. Watch the 40-second English demo.](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+[![Multi-Chat. Watch the 40-second coffee shop demo in English.](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
-[**Quick start**](#quick-start) · [Configure models](#configure-models) · [Run a meeting](#run-a-meeting) · [Architecture](#architecture) · [Download MP4 · 8.2 MB](docs/media/multi-chat.mp4?raw=true)
+[**Quick start**](#quick-start) · [Configure models](#configure-models) · [Run a meeting](#run-a-meeting) · [Architecture](#architecture) · [Download MP4 · 9.9 MB](docs/media/multi-chat.mp4?raw=true)
 
-> “Xiaoyu ran into class.” An AI asks why she was late. A researcher asks, **“Was she?”**
+> **“I have 100,000 yuan. Should I open a coffee shop?”**
 >
-> In this 40-second walkthrough, a teacher and a researcher turn a hidden assumption into a better question. The video uses the English interface and scripted responses.
+> A founder sees potential regulars in the morning rush. A finance expert points out that rent is due even if no one buys a cup. Watch the panel turn a question about a pop-up into a five-day test.
+>
+> The demo uses the English interface and scripted responses.
 
 ## Quick start
 

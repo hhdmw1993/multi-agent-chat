@@ -6,3 +6,4 @@ __pycache__/
 backend/data/vectors/
 .venv/
 .multi-chat-venv/
+/_site/

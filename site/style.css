@@ -1,0 +1,146 @@
+@charset "UTF-8";
+:root {
+  color-scheme: light;
+  --paper: #fbfaf4;
+  --ink: #1c3028;
+  --green: #225745;
+  --text: #47594e;
+  --line: #d9ddd1;
+  --orange: #ad5028;
+  --serif: Charter, "Bitstream Charter", Georgia, "Times New Roman", serif;
+  --sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p, figure, pre { margin: 0 }
+body { background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased }
+button, a { color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent }
+button { padding: 0; border: 0; background: none }
+a { text-decoration: none }
+a:hover, button:hover { color: var(--orange) }
+:focus-visible { outline: 3px solid #ce7a3a; outline-offset: 4px }
+svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+p { color: var(--text) }
+img { display: block; height: auto }
+.wrap { width: min(87%, 1230px); margin-inline: auto }
+.skip { position: absolute; top: -90px; padding: 10px 18px; background: white; z-index: 2 }
+.skip:focus { top: 0 }
+.mast, footer, nav, .wordmark, .github, .actions, .actions a, .film-info, .film-info a, .terminal-bar, #copy { display: flex; align-items: center }
+.mast, footer, .terminal-bar, .film-info { justify-content: space-between }
+.mast { min-height: 92px; border-bottom: 1px solid var(--line) }
+.wordmark { gap: 10px; color: var(--green); font: 700 32px/1 var(--serif); letter-spacing: -.045em }
+nav { gap: clamp(18px, 2.8vw, 40px); font-size: 15px; font-weight: 600 }
+.github { border: 1px solid #8da194; color: var(--green); padding: 8px 17px; gap: 8px; border-radius: 30px }
+.github:hover { border-color: var(--orange) }
+.hero { display: grid; grid-template-columns: 48% 52%; align-items: center; padding-block: clamp(70px, 6.8vw, 105px) clamp(78px, 7.4vw, 114px) }
+h1, h2 { font-family: var(--serif); font-weight: 700; text-wrap: balance }
+h1 { font-size: min(5.42vw, 77px); line-height: 1.045; letter-spacing: -.05em; white-space: nowrap }
+em { color: var(--green) }
+h1 em { position: relative; letter-spacing: -.048em }
+h1 svg { position: absolute; left: 22%; bottom: -.16em; height: .24em; width: 77%; stroke-width: 4.5; stroke: #dd8c53 }
+.lead p { margin-top: 35px; width: 89%; max-width: 465px; font-size: clamp(17px, 1.38vw, 20px); line-height: 1.55 }
+.actions { gap: 29px; margin-top: 32px; font-weight: 600; font-size: 16px }
+.actions a { gap: 9px }
+.button { border-radius: 32px; background: var(--green); color: white; padding: 15px 23px }
+.button:hover, #play:hover { background: #133c2f; color: white }
+.button span { padding-left: 14px; margin-left: 6px; border-left: 1px solid #80a491; color: #e2ead7; line-height: 1.2; font-size: .88em; font-variant-numeric: tabular-nums }
+.button svg, #play svg { fill: currentColor; stroke: none }
+.local { color: var(--green) }
+.scene { padding-top: 16px }
+.scene img { width: 100% }
+.scene figcaption { border-top: 2px solid #365040; display: flex; margin: -1px 0 0; justify-content: space-evenly; text-align: center; font-size: 14px }
+.scene span { display: grid; color: var(--text); gap: 2px; padding-top: 15px; width: 33.33% }
+.scene b { font: 700 22px/1.15 var(--serif); color: var(--green); letter-spacing: -.025em }
+#demo { background: #e8eee3; border-block: 1px solid #dfe6d9 }
+.tour, .start { display: grid; align-items: start; gap: 0 6%; grid-template-columns: 32% 62%; padding-block: clamp(55px,6vw,85px) }
+.tour-intro { grid-column: 1; grid-row: 1; align-self: end }
+.kicker { display: flex; align-items: center; gap: 12px; color: var(--orange); font-size: 12px; line-height: 1.5; font-weight: 700; letter-spacing: .14em; text-transform: uppercase }
+.kicker::before { content: ""; width: 30px; height: 2px; background: currentColor }
+.kicker span { color: #5d6d5f; letter-spacing: .09em; font-weight: 600 }
+h2 { margin: 16px 0 14px; font-size: clamp(37px,3.85vw,55px); line-height: 1.035; letter-spacing: -.045em }
+.tour-intro p + p, .tour-intro h2 + p, .start p { line-height: 1.55 }
+.film { grid-area: 1/2/3/3; min-width: 0; align-self: center }
+.player { position: relative; isolation: isolate; border-radius: 18px; background: #143e32; box-shadow: 0 14px 32px -15px #22382850, 0 0 0 1px #24382d19; overflow: hidden }
+video { display: block; width: 100%; height: auto; aspect-ratio: 16/9 }
+#play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: clamp(56px,6vw,82px); aspect-ratio: 1; background: #235744; color: white; box-shadow: 0 5px 20px #143d3055; border-radius: 50%; border: 3px solid #fffdf7 }
+#play svg { width: 42%; height: 42% }
+.film-info { gap: 8px 15px; flex-wrap: wrap; margin-top: 17px; color: #536456; font-size: 13px }
+.film-info a { gap: 6px; font-weight: 600; color: var(--green) }
+.film-info a:hover { text-decoration: underline }
+.chapters { grid-area: 2/1/3/2; margin-top: 22px; border-top: 1px solid #ccd8c8 }
+.chapters button { display: flex; align-items: center; gap: 18px; width: 100%; min-height: 45px; font-size: 15px; font-weight: 600; text-align: left; border-bottom: 1px solid #ccd8c8 }
+.chapters span { color: #536956; font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500 }
+.chapters [aria-current], .chapters [aria-current] span { color: #a14019 }
+.chapters [aria-current]::after { content: ""; margin-left: auto; border: 5px solid transparent; border-left: 8px solid currentColor }
+.transcript { grid-column: 2; font-size: 14px; color: var(--green); margin-top: 11px }
+summary { cursor: pointer; font-weight: 600 }
+.transcript p { margin-top: 12px }
+#play-error { margin-top: 10px; color: #9c3a16 }
+.start { align-items: center; grid-template-columns: 35% 57%; column-gap: 8% }
+.start h2 { max-width: 8.2em }
+.text-link, .install p a { text-decoration: underline; text-underline-offset: .2em; color: var(--green); font-weight: 600 }
+.text-link { display: inline-block; margin-top: 12px; font-size: 15px }
+.install { min-width: 0 }
+.install p { font-size: 15px; margin-top: 17px }
+.terminal { background: #183e33; color: #fbfff5; border-radius: 16px; padding: 0 25px 24px }
+.terminal-bar { font-size: 14px; font-weight: 600; color: #cce0d1; border-bottom: 1px solid #ffffff38; margin-bottom: 16px; min-height: 54px }
+#copy { color: #f1f7ed; gap: 7px; min-height: 40px }
+#copy:hover { color: #ffcf98 }
+code { display: block; font: 14px/1.85 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+footer { border-top: 1px solid var(--line); padding-block: 33px; color: var(--text) }
+footer nav { font-size: 14px }
+footer .wordmark { font-size: 23px; gap: 7px }
+@media (max-width: 1000px) {
+  .wrap { width: 90% }
+  .actions { gap: 19px; font-size: 15px }
+  .button { padding: 13px 18px }
+  .tour { grid-template-columns: 36% 60%; column-gap: 4% }
+  .start { grid-template-columns: 36% 59%; column-gap: 5% }
+  .scene figcaption { font-size: 12px }
+  .scene b { font-size: 19px }
+  .tour-intro h2 + p { font-size: 16px }
+  .chapters button { font-size: 14px }
+}
+@media (max-width: 800px) {
+  .wrap { width: min(90%, 610px) }
+  .mast { min-height: 76px }
+  .wordmark { font-size: 26px; gap: 6px }
+  .wordmark img { width: 31px }
+  .guide { display: none }
+  .hero, .tour, .start { grid-template-columns: 100%; padding-block: 48px; gap: 0 }
+  .hero { text-align: center }
+  h1 { font-size: min(11vw,68px) }
+  .lead p { width: 96%; margin: 26px auto 0 }
+  .actions { margin-top: 22px; justify-content: center }
+  .scene { padding: 0; margin: 38px auto 0; max-width: 530px }
+  .scene span { padding-top: 10px }
+  .tour-intro, .film, .chapters, .transcript { grid-area: auto }
+  .film { margin-top: 22px }
+  .film-info { font-size: 12px; margin-top: 13px }
+  .transcript { margin-top: 17px }
+  .start h2 { max-width: none }
+  .install { margin-top: 24px }
+}
+@media (max-width: 530px) {
+  .mast { min-height: 65px }
+  nav { font-size: 14px; gap: 14px }
+  .mast nav a[href="#demo"], .mast nav a[href="#start"] { display: none }
+  .github { padding: 6px 12px; gap: 4px }
+  .hero { padding-block: 38px }
+  .lead p { font-size: 16px; line-height: 1.5 }
+  .button { padding: 13px 17px }
+  .actions { font-size: 14px; gap: 17px }
+  .actions a { gap: 6px }
+  .button span { padding-left: 9px; margin-left: 4px }
+  .scene { margin-top: 32px }
+  .scene span { font-size: 11px }
+  .scene b { font-size: 17px }
+  .player, .terminal { border-radius: 12px }
+  .terminal { padding: 0 16px 16px }
+  code { font-size: 13px }
+  footer { gap: 18px; flex-wrap: wrap }
+}
+@media (max-width: 350px) {
+  .button span { display: none }
+  .scene span { font-size: 10px }
+}

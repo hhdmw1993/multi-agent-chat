@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbfaf4">
+  <title>Multi-Chat — Different models. One roundtable.</title>
+  <meta name="description" content="Run an AI roundtable locally. Choose a model for each guest, challenge a claim and export your notes. Watch the 40-second demo.">
+  <link rel="canonical" href="https://hhdmw1993.github.io/multi-agent-chat/">
+  <meta property="og:title" content="Multi-Chat — Different models. One roundtable.">
+  <meta property="og:description" content="Bring several AI models to one discussion. See the 40-second demo and run it locally.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hhdmw1993.github.io/multi-agent-chat/">
+  <meta property="og:image" content="https://hhdmw1993.github.io/multi-agent-chat/media/multi-chat-cover.jpg">
+  <link rel="icon" type="image/svg+xml" href="./mark.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./art.js"></script>
+  <script defer src="./site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap mast">
+    <a class="wordmark" href="./"><img src="./mark.svg" width="41" height="36" alt="">Multi-Chat</a>
+    <nav aria-label="Main">
+      <a href="#demo">Demo</a>
+      <a href="#start">Quick start</a>
+      <a class="guide" href="https://github.com/hhdmw1993/multi-agent-chat#readme">Docs</a>
+      <a lang="zh-CN" href="https://github.com/hhdmw1993/multi-agent-chat/blob/main/README.zh-CN.md">中文</a>
+      <a class="github" href="https://github.com/hhdmw1993/multi-agent-chat">GitHub
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+      </a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="headline">
+      <div class="lead">
+        <h1 id="headline">Different models.<br><em>One roundtable.<svg viewBox="0 0 340 20" preserveAspectRatio="none" aria-hidden="true"><path d="M3 14Q157 -1 337 9Q303 9 270 17"/></svg></em></h1>
+        <p>Give each AI a role and a model. Ask one guest to challenge another’s answer, then take the meeting notes with you.</p>
+        <div class="actions">
+          <a class="button" id="watch" href="#demo">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2Q4 1 5 1.6L18 9Q19 10 18 11L5 18.4Q4 19 4 18Z"/></svg>
+            Watch demo <span>0:40</span>
+          </a>
+          <a class="local" href="#start">Run locally <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-7-7 7 7 7-7"/></svg></a>
+        </div>
+      </div>
+      <figure class="scene">
+        <img id="illustration" width="1140" height="504" alt="A teacher, a researcher and a course designer in discussion at a round table." hidden>
+        <noscript><img width="1920" height="752" src="./media/multi-chat-cover.jpg" alt="Multi-Chat roundtable illustration"></noscript>
+        <figcaption aria-label="Example guest assignments">
+          <span>Teacher <b>Llama</b></span>
+          <span>Researcher <b>DeepSeek</b></span>
+          <span>Course designer <b>Gemma</b></span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="demo" aria-labelledby="demo-title">
+      <div class="wrap tour">
+        <div class="tour-intro">
+          <p class="kicker">Product demo <span>40 seconds</span></p>
+          <h2 id="demo-title">Was she late?</h2>
+          <p>“Xiaoyu ran into class.” An AI asks why she was late. Watch the panel catch that assumption and write a better question.</p>
+        </div>
+        <div class="film">
+          <div class="player">
+            <video id="video" width="1920" height="1080" poster="./demo-poster.jpg" preload="none" controls playsinline
+              aria-label="Multi-Chat product walkthrough with English on-screen text" aria-describedby="film-note">
+              <source src="./media/multi-chat.mp4" type="video/mp4">
+              <a href="./media/multi-chat.mp4">Open the MP4 video</a>
+            </video>
+            <button id="play" type="button" aria-label="Play the 40-second demo" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3Q6 1 8 2L22 11Q23 12 22 13L8 22Q6 23 6 21Z"/></svg>
+            </button>
+          </div>
+          <div class="film-info">
+            <span id="film-note">English interface · Scripted responses</span>
+            <a href="./media/multi-chat.mp4" download="multi-chat.mp4">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
+              Download MP4
+            </a>
+          </div>
+          <p id="play-error" role="status" hidden>Playback failed. Use the MP4 download or read the walkthrough below.</p>
+        </div>
+        <div class="chapters" role="group" aria-label="Play a chapter" hidden>
+          <button data-sec="0" type="button"><span>0:00</span>The hidden assumption</button>
+          <button data-sec="9" type="button"><span>0:09</span>Assign four models</button>
+          <button data-sec="16" type="button"><span>0:16</span>Compare perspectives</button>
+          <button data-sec="23" type="button"><span>0:23</span>Ask a follow-up</button>
+          <button data-sec="33" type="button"><span>0:33</span>Export the notes</button>
+        </div>
+        <details class="transcript">
+          <summary>Read the walkthrough</summary>
+          <p>The host, Su He, uses Qwen. Lin, a teacher, uses Llama. Chen, a researcher, uses DeepSeek. Zhou, a course designer, uses Gemma.</p>
+          <p>The group considers whether AI training should start with tools or critical thinking. Lin suggests generating three questions about a passage. Chen points out that running into class is no proof that Xiaoyu was late.</p>
+          <p>The viewer quotes Chen and asks Lin for a rewrite. Lin asks, “Why might Xiaoyu be running?” Students can now compare two explanations against the text. Zhou suggests pairing up to check each claim. The host summarizes the discussion and the viewer exports the notes.</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="start" class="wrap start" aria-labelledby="start-title">
+      <div>
+        <p class="kicker">Quick start</p>
+        <h2 id="start-title">Host your own <em>roundtable.</em></h2>
+        <p>With Git and Docker Compose installed, run these commands in a terminal.</p>
+        <a class="text-link" href="https://github.com/hhdmw1993/multi-agent-chat#run-without-docker">Set up without Docker ↗</a>
+      </div>
+      <div class="install">
+        <div class="terminal">
+          <div class="terminal-bar">Terminal
+            <button id="copy" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3q0-1 1-1h9q1 0 1 1v1"/></svg><span aria-live="polite">Copy</span></button>
+          </div>
+          <pre><code id="commands">git clone https://github.com/hhdmw1993/multi-agent-chat.git
+cd multi-agent-chat
+docker compose up --build</code></pre>
+        </div>
+        <p>Open <a href="http://localhost:8080/">localhost:8080</a>. Select <strong>EN</strong> for English. Try the Chinese sample without a key, or <a href="https://github.com/hhdmw1993/multi-agent-chat#configure-models">connect your models</a> for a live meeting.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <a class="wordmark" href="./"><img src="./mark.svg" width="31" height="28" alt="">Multi-Chat</a>
+    <nav aria-label="Project">
+      <a href="https://github.com/hhdmw1993/multi-agent-chat/releases">Releases</a>
+      <a href="https://github.com/hhdmw1993/multi-agent-chat/issues">Issues</a>
+      <a href="https://github.com/hhdmw1993/multi-agent-chat/blob/main/LICENSE">MIT license</a>
+    </nav>
+  </footer>
+</body>
+</html>

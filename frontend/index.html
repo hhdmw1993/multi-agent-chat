@@ -7,15 +7,15 @@
   <title>Multi-Chat</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='15' cy='18' r='13' fill='%2328604d'/%3E%3Ccircle cx='26' cy='24' r='12' fill='%23a7bfa3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="studio.css">
-  <link rel="stylesheet" href="controls.css">
+  <link rel="stylesheet" href="controls.css?v=367ff48f225a">
   <script defer src="https://unpkg.com/vue@3.5.31/dist/vue.global.prod.js" onerror="document.getElementById('load-error').hidden=false"></script>
   <script defer src="i18n.js"></script>
   <script defer src="art.js?v=17d5d6a2cfe0"></script>
-  <script defer src="components.js"></script>
+  <script defer src="components.js?v=4b9a6e3563b3"></script>
   <script defer src="model-profiles.js"></script>
-  <script defer src="roles.js"></script>
-  <script defer src="example.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="roles.js?v=77b83aac67bf"></script>
+  <script defer src="example.js?v=6a1c1404cb1d"></script>
+  <script defer src="app.js?v=917ca3db903a"></script>
 </head>
 <body>
 <p id="load-error" hidden role="alert">Multi-Chat 加载 Vue 失败，请检查网络后刷新页面。 / Vue failed to load. Check the connection and reload.</p>
@@ -71,19 +71,27 @@
           <button @click="prepare" class="mx-primary">{{L('筹备圆桌','Set up')}}<room-icon name="arrow-right"></room-icon></button>
         </div>
       </div>
-      <div class="mx-samples"><span>{{L('试试这些','Try these')}}</span>
+      <div class="mx-samples"><span>{{L('填入议题','Try a prompt')}}</span>
         <div id="mx-presets">
           <button v-for="([icon,label,q],i) in roster.samples" :key="i" :aria-pressed="topicTitle===q" @click="preset(i)" :title="q"><room-icon :name="icon"></room-icon>{{label}}</button>
         </div>
       </div>
+      <section class="mx-examples" aria-labelledby="examples-title">
+        <div class="mx-row">
+          <h2 id="examples-title">{{L('示例会谈','Example meetings')}}</h2>
+          <span>{{L('免密钥体验','No API key needed')}}</span>
+        </div>
+        <div class="example-list">
+          <button v-for="item in examples" :key="item.id" class="example-row" :data-example="item.id"
+            :disabled="busy" @click="openSample(item.id)">
+            <span><room-icon :name="item.icon"></room-icon>{{item.label}}<room-icon name="play"></room-icon></span>
+            <strong>{{item.title}}</strong>
+          </button>
+        </div>
+      </section>
       <div class="mx-recent">
         <div class="mx-row mx-bar"><h2>{{L('最近会谈','Recent meetings')}}</h2><button class="mc-soft" @click="navigate('history')">{{L('全部记录','All meetings')}}<room-icon name="external"></room-icon></button></div>
         <div id="mx-recents">
-          <button class="mx-history example-row" @click="openSample" :disabled="busy">
-            <span><room-icon name="book"></room-icon><span>{{roster.samples[0][2]}}</span></span>
-            <span class="mx-stack"><portrait v-for="i in 4" :key="i" :person="{face:i-1}"></portrait></span>
-            <span class="example-label">{{L('示例 · 免密钥体验','Example · No API key')}}</span><room-icon name="chevron-right"></room-icon>
-          </button>
           <div v-if="loadingSessions" class="empty">{{L('正在读取会谈记录…','Loading meetings…')}}</div>
           <div v-else-if="historyError" class="empty">
           {{L('暂时无法读取会谈记录，请检查本机后端服务。','Cannot load meetings. Check the local server.')}}
@@ -223,7 +231,7 @@
       <h2>{{topicTitle}}</h2>
       <div class="mx-byline">
         <span class="mx-stack"><portrait v-for="p in roster.people" :person="p" :key="p.id"></portrait></span>
-        <span v-if="sample">{{L('示例','Example')}}</span>{{summaryContent?L('会谈纪要','Meeting notes'):L('讨论手记','Notebook')}} · {{roster.people.map(p=>p.name).join('、')}}
+        <span v-if="sample">{{L('示例','Example')}}</span>{{summaryContent?L('会谈纪要','Meeting notes'):L('讨论手记','Notebook')}} · {{roster.people.map(p=>p.name).join(L('、',', '))}}
       </div>
       <article v-for="(part,i) in reportParts" :key="i" class="mx-section">
         <h3><room-icon :name="['page','split','light'][i%3]"></room-icon>{{part.title}}</h3>
@@ -247,13 +255,13 @@
     </section>
   </div>
   <div v-if="page==='live'||page==='report'" class="mc-space">
-    <main class="mc-main">
+    <main class="mc-main" :class="{'is-example':sample}">
       <div class="mc-reading">
         <h1 :title="topicTitle">{{topicTitle}}</h1>
         <div id="mc-agenda" v-if="sections.length" role="group" :aria-label="L('讨论议程','Agenda')">
           <template v-for="(s,i) in sections" :key="i">
             <span v-if="i" class="mc-link"></span>
-            <button @click="goSection(i)" :title="s.title" :class="{'mc-current':i===meetingCurrentSection,'mc-done':i<meetingCurrentSection}">
+            <button @click="goSection(i)" :title="s.title" :aria-current="i===meetingCurrentSection?'step':null" :class="{'mc-current':i===meetingCurrentSection,'mc-done':i<meetingCurrentSection}">
               <span class="mc-num"><room-icon v-if="i<meetingCurrentSection" name="check"></room-icon><template v-else>{{i+1}}</template></span>
               <span class="chapter-title">{{s.title}}</span>
             </button>
@@ -280,7 +288,8 @@
                 <div>
                   <div class="mc-identity">
                     <span class="mc-name">{{m.name}}</span><span class="mc-role">{{roster.who(speaker(m))}}</span>
-                    <span v-if="!sample&&modelLabel(speaker(m))" class="spoke-via" :title="speaker(m).model">{{modelLabel(speaker(m))}}</span>
+                    <span v-if="sample && m.demoModel" class="spoke-via" :title="L('演示用模型名称，未调用模型','Illustrative model name. No model calls.')">{{m.demoModel}}</span>
+                    <span v-else-if="!sample&&modelLabel(speaker(m))" class="spoke-via" :title="speaker(m).model">{{modelLabel(speaker(m))}}</span>
                     <span v-if="m.streaming" class="mc-bars"><i v-for="n in 5" :key="n"></i></span>
                     <time v-else>{{m.time||formatDate(m.timestamp,true)}}</time>
                     <div v-if="!m.streaming&&!m.failed&&m.content" class="mc-more" :class="{'mc-present':latest?.id===m.id}">
@@ -293,6 +302,9 @@
                 </div>
               </article>
             </template>
+            <button v-if="sample && sections[meetingCurrentSection+1]" class="mc-soft example-next" @click="goSection(meetingCurrentSection+1)">
+              {{L('下一节','Next')}} · {{sections[meetingCurrentSection+1].title}}<room-icon name="arrow-right"></room-icon>
+            </button>
             <p v-if="stage==='working'&&!activeSpeaker" role="status" class="working">{{statusText}}…</p>
           </div>
         </div>
@@ -330,7 +342,12 @@
         </div>
       </div>
       <div v-else-if="stage!=='working'" class="closing">
-        <span v-if="sample">{{L('示例回放 · 未调用模型','Sample replay · No model calls')}}</span>
+        <div v-if="sample" class="example-switch">
+          <select class="inline-select" :aria-label="L('切换示例','Switch example')" :value="sample.id" @change="openSample($event.target.value)">
+            <option v-for="item in examples" :key="item.id" :value="item.id">{{item.label}}</option>
+          </select>
+          <small>{{L('示例回放 · 未调用模型','Example · No model calls')}}</small>
+        </div>
         <span v-if="stage==='interrupted'" class="danger">{{statusText}}</span>
         <button class="mc-soft" @click="navigate('setup')"><room-icon name="slider"></room-icon>{{sample?L('用此议题开会','Use topic'):L('查看设置','Setup')}}</button>
         <button v-if="!sample&&meetingState!=='ended'" class="mx-primary" @click="resumeDiscussion">{{L('继续会谈','Resume')}}<room-icon name="play"></room-icon></button>

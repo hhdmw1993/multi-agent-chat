@@ -26,7 +26,7 @@ docker compose up --build
 
 Open [Multi-Chat](http://localhost:8080/) and select **EN** in the top right for English. The browser loads Vue from a pinned CDN URL.
 
-- **Explore without a key.** Open **Example** under **Recent meetings**. The built-in replay is in Chinese, including the discussion and notes.
+- **Explore without a key.** Under **Example meetings**, start with **Business** for the coffee shop discussion from the video, or choose **Education** or **Career**. Switch examples in the replay, follow a quote and export the notes. All three work in English and Chinese. The conversations are scripted and make no model calls.
 - **Start a live discussion.** [Connect a model](#configure-models) in **Settings**, then enter a question and select **Set up**. One model is enough to get started.
 
 Check [backend health](http://localhost:8001/health) if the interface cannot connect. Run `docker compose down` to stop both services. The `backend-data` volume keeps meeting history across restarts.

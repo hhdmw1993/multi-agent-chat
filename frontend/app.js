@@ -1129,7 +1129,8 @@ createApp({
 
     // Screens and dialogs share one meeting state. Showing notes never stops a stream.
     const reportOpen=ref(false), drawer=ref(false), collapsed=ref(false), noteTab=ref('notes');
-    const dialog=ref(''), mode=ref(''), sample=ref(false), toast=ref(''), busy=ref(false);
+    const examples=RoundtableExamples.catalog(L);
+    const dialog=ref(''), mode=ref(''), sample=ref(null), toast=ref(''), busy=ref(false);
     const historyError=ref(false), loadingSessions=ref(false), search=ref(''), librarySearch=ref('');
     let historyRequest;
     const draft=reactive({title:'',content:''});
@@ -1282,6 +1283,7 @@ createApp({
         reportOpen.value=false;
         drawer.value=false;
         if(to==='setup'){
+          if(sample.value)roster.useExample(sample.value,draftBeforeView);
           draftBeforeView=null;
           if(sample.value||meetingState.value==='ended'){
             meetingId.value='';
@@ -1289,7 +1291,7 @@ createApp({
           }
           lastPrepared=topicTitle.value;
         }else resetDraft();
-        sample.value=false;
+        sample.value=null;
       }
       if(to==='library')librarySearch.value='';
       search.value='';
@@ -1351,7 +1353,7 @@ createApp({
         if(currentPage.value!=='chat')stash();
         disconnect();
         resetLiveControls();
-        sample.value=false;
+        sample.value=null;
         historicConfig.value=record;
         const {title,content}=splitTopic(record.discussion_title,record.topic);
         topicTitle.value=title;
@@ -1428,7 +1430,7 @@ createApp({
     const notes=computed(()=>sample.value?speeches.value.filter(m=>m.index===meetingCurrentSection.value):
       speeches.value.filter(m=>m.phase!=='summary').slice(-5).reverse());
     const visibleMessages=computed(()=>!sample.value?messages.value:
-      messages.value.filter(m=>m.type==='agent'&&m.index===meetingCurrentSection.value));
+      messages.value.filter(m=>m.type!=='section_start'&&m.index===meetingCurrentSection.value));
     const selectedSpeech=computed(()=>speeches.value.find(m=>m.id===quoteId.value)||latest.value);
     const modes=[['example',L('请举例','Example')],['evidence',liveText.evidence],['counter',liveText.counter]];
     const reportParts=computed(()=>{
@@ -1511,32 +1513,32 @@ createApp({
       const title=topicTitle.value.replace(/[\\/:*?"<>|]/g,'').slice(0,45);
       _saveToFile(exportText(transcript),title+(transcript?L('-发言记录','-transcript'):L('-纪要','-notes'))+'.txt');
     }
-    function openSample(){
-      stash();
+    function openSample(id=examples[0].id){
+      const selected=examples.find(item=>item.id===id);
+      if(!selected||busy.value||isDiscussing.value)return;
+      // Switching cases must keep the original draft, including attachments and seat choices.
+      if(!sample.value)stash();
       resetLiveControls();
-      sample.value=true;
+      const replay=RoundtableExamples.replay(selected,L);
+      sample.value=selected;
       isViewingHistory.value=true;
+      reportOpen.value=false;
+      drawer.value=false;
+      noteTab.value='notes';
       meetingId.value='';
-      topicTitle.value=roster.samples[0][2];
+      topicTitle.value=selected.title;
       topicContent.value='';
       pendingFiles.value=[];
-      roster.recommend(0);
+      sessionLeader.value=replay.people[0];
+      sessionMembers.value=replay.people.slice(1);
       meetingState.value='ended';
-      meetingAgenda.value={sections:exampleChapters.map(title=>({title}))};
-      meetingCurrentSection.value=1;
-      messages.value=exampleTranscript.flatMap((rows,index)=>[
-        {id:'sec_'+index,index,type:'section_start',content:exampleChapters[index]},
-        ...rows.map(([n,time,content,quote],i)=>{
-          const person=roster.people[n];
-          return {id:'sample_'+index+i,index,type:'agent',name:person.name,isHost:person.is_leader,
-            speakerId:person.id,content,section:exampleChapters[index],time,quote_id:quote?'sample_'+index+(i-1):null};
-        })
-      ]);
-      summaryContent.value='## 已有共识\n用一篇老师明天要讲的课文，做出一道能带进课堂的题。老师还要能说明选题和改题的理由。\n## 核心分歧\n林知夏主张先让老师体验出题。陈砚希望先识别题目中暗藏的假设，比如把“跑进教室”理解成“迟到”。\n## 下一步\n按周遥的建议，两位老师交换角色，一人出题，一人回到原文核对依据，最后一起改题。';
+      meetingAgenda.value=replay.agenda;
+      messages.value=replay.messages;
+      summaryContent.value=replay.summary;
       currentPage.value='chat';
-      nextTick(()=>goSection(1));
+      goSection(0);
     }
-    watch(page,()=>{
+    watch([page,sample],()=>{
       window.scrollTo(0,0);
       document.title=(currentPage.value==='chat'?topicTitle.value+' · ':'')+'Multi-Chat';
     });
@@ -1558,7 +1560,7 @@ createApp({
     });
     return {
       L,t,scene,page,navigate,settings,notify,toast,busy,dialog,modal,activeDialog,editor,closeDialog,switchLang,
-      filteredHistory,search,historyError,loadingSessions,loadSessions,viewSession,deleteSession,formatDate,openSample,
+      filteredHistory,search,historyError,loadingSessions,loadSessions,viewSession,deleteSession,formatDate,examples,openSample,
       roster,library,librarySearch,chooseRole,preset,prepare,topicTitle,topicContent,editTopic,draft,saveTopic,guestName,
       hostStyles,hostStyle,currentStyle,progress,pendingFiles,onFileSelect,materialStatus,readMaterial,materialsReady,
       modelIndexFor,modelLabel,modelTarget,addModel,selectProfile,unassigned,modelCount,

@@ -1,6 +1,7 @@
 // The SVG data here is static. User and model text always goes through Vue text nodes.
 const RoomIcon = (() => {
   const shapes = {
+    coffee:'M3 9h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6V9Zm14 1h2a3 3 0 0 1 0 6h-2M6 2v3m4-3v3m4-3v3',
     'arrow-right':'M4 12h16m-6-6 6 6-6 6', 'arrow-left':'M20 12H4m6-6-6 6 6 6',
     'arrow-up':'M12 20V4M5 11l7-7 7 7', 'arrow-down':'M12 4v16M5 13l7 7 7-7',
     'chevron-right':'M9 5l7 7-7 7','chevron-down':'M5 9l7 7 7-7',external:'M5 19 19 5M6 5h13v13',

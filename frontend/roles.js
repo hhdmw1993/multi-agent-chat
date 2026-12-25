@@ -97,6 +97,18 @@ function useRoster({ L, leader, guests, models, modelIndexFor, topic }) {
     guests.value=packs[group].slice(0,3).map((p,i)=>identity(p,previous[i]));
     prepared.value=true;
   }
+  // A replay has no connections. Reuse only real seat choices from the user's draft.
+  function useExample(example, previous) {
+    const panel = example.panel.map(({face, name, role, description}, i) => {
+      const person = {...preset(face, role, description, i === 0), name};
+      return identity(person, i === 0 ? previous?.leader : previous?.members?.[i - 1]);
+    });
+    cohort.value = example.cohort;
+    assigned.value = false;
+    leader.value = panel[0];
+    guests.value = panel.slice(1);
+    prepared.value = true;
+  }
   function shuffle(){
     assigned.value=!assigned.value;
     const start=assigned.value ? 3 : 0;
@@ -155,5 +167,5 @@ function useRoster({ L, leader, guests, models, modelIndexFor, topic }) {
     custom.value=custom.value.filter(a=>a!==person);
     localStorage.setItem(storageKey,JSON.stringify(custom.value));
   }
-  return reactive({samples,library,people,colors,cohort,prepared,hasRole,who,allModels,distributeModels,editor,edit,save,choose,remove,forget,recommend,shuffle,setModel,infer});
+  return reactive({samples,library,people,colors,cohort,prepared,hasRole,who,allModels,distributeModels,editor,edit,save,choose,remove,forget,recommend,useExample,shuffle,setModel,infer});
 }

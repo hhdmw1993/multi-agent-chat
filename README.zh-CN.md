@@ -2,7 +2,9 @@
 
 在本机开一场 AI 圆桌会谈。**主持人和每位嘉宾都能单独选模型**。您可以引用一段发言，请另一位嘉宾反驳或补充证据，最后导出纪要和讨论全文。
 
-[English](README.md) · 简体中文 · [项目官网](https://hhdmw1993.github.io/multi-agent-chat/) · [观看 40 秒演示](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+[English](README.md) · 简体中文 · [**在线体验**](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh) · [项目官网](https://hhdmw1993.github.io/multi-agent-chat/) · [观看 40 秒演示](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+
+**无需安装，无需密钥。** 直接体验[开咖啡店](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=coffee)、[培养批判性思维](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=education)或[转行做产品经理](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=zh&case=career)。点击引用回看原话，收藏发言后可连同纪要一起导出。三个案例均为中英文预设回放，不调用模型。
 
 [![Multi-Chat，点击观看 40 秒咖啡店案例英文演示。](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
@@ -12,7 +14,7 @@
 >
 > 创业者认为车站的通勤族会成为常客。财务嘉宾提醒，即使一杯咖啡也没卖出去，租金也得照付。您追问“先开快闪店怎么样？”后，营销嘉宾提出了一个为期五天的试卖计划。
 >
-> 视频使用英文界面和预先编写的回答。官网只展示产品和视频，实际会谈在本机启动。
+> 视频使用英文界面和预先编写的回答。官网可直接体验示例。想用自己的议题和模型开会，请在本机运行。
 
 ## 快速开始
 
@@ -28,7 +30,7 @@ docker compose up --build
 
 打开 [Multi-Chat](http://localhost:8080/)。浏览器需要从 CDN 加载指定版本的 Vue。
 
-- **先体验流程**。在首页「示例会谈」点击第一张「创业决策」卡片，回看视频里的咖啡店讨论。也可以选「教育研讨」或「职业规划」。在回放底部切换示例，点击引用回看原话，或打开纪要导出全文。三个案例均支持中英文，使用预设发言，无需密钥，不会调用模型。
+- **回看示例**。本机版首页的「示例会谈」也提供相同的三个案例。
 - **开始自己的会谈**。在「模型设置」中[配置模型](#配置模型)，输入议题，点击「筹备圆桌」。只配置一个模型也能开会。
 
 如果页面连不上服务，请检查[后端状态](http://localhost:8001/health)。使用 `docker compose down` 停止服务，历史会谈保留在 `backend-data` 数据卷中。

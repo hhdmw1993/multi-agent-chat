@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Share the app artwork and README media without publishing the repository tree.
 FILES = {
     "index.html": "site/index.html",
+    "try.html": "site/try.html",
+    "try.css": "site/try.css",
+    "try.js": "site/try.js",
+    "example.js": "frontend/example.js",
     "mark.svg": "site/mark.svg",
     "style.css": "site/style.css",
     "site.js": "site/site.js",

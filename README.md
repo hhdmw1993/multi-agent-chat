@@ -2,7 +2,9 @@
 
 Run an AI roundtable on your own machine. **Choose a different model for each seat**, ask one guest to challenge another’s answer, and export the meeting notes.
 
-English · [简体中文](README.zh-CN.md) · [Website](https://hhdmw1993.github.io/multi-agent-chat/) · [Watch the 40-second demo](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+English · [简体中文](README.zh-CN.md) · [**Try online**](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en) · [Website](https://hhdmw1993.github.io/multi-agent-chat/) · [Watch the 40-second demo](https://hhdmw1993.github.io/multi-agent-chat/#demo)
+
+**No installation or API key needed.** Try [opening a coffee shop](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=coffee), [teaching critical thinking](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=education) or [changing careers](https://hhdmw1993.github.io/multi-agent-chat/try.html?lang=en&case=career). Follow a quote, bookmark a point and export the notes. The examples use scripted responses in English and Chinese.
 
 [![Multi-Chat. Watch the 40-second coffee shop demo in English.](docs/media/multi-chat-cover.jpg)](https://hhdmw1993.github.io/multi-agent-chat/#demo)
 
@@ -26,7 +28,7 @@ docker compose up --build
 
 Open [Multi-Chat](http://localhost:8080/) and select **EN** in the top right for English. The browser loads Vue from a pinned CDN URL.
 
-- **Explore without a key.** Under **Example meetings**, start with **Business** for the coffee shop discussion from the video, or choose **Education** or **Career**. Switch examples in the replay, follow a quote and export the notes. All three work in English and Chinese. The conversations are scripted and make no model calls.
+- **Replay an example.** The same three discussions are available under **Example meetings** in the local app.
 - **Start a live discussion.** [Connect a model](#configure-models) in **Settings**, then enter a question and select **Set up**. One model is enough to get started.
 
 Check [backend health](http://localhost:8001/health) if the interface cannot connect. Run `docker compose down` to stop both services. The `backend-data` volume keeps meeting history across restarts.
@@ -132,7 +134,7 @@ multi-agent-chat/
 │       ├── en.json
 │       └── zh.json
 ├── docs/media/               # English walkthrough and cover
-├── site/                     # static website and video player
+├── site/                     # static website, interactive examples and video player
 ├── scripts/build_site.py     # assembles public files for GitHub Pages
 ├── README.md
 └── README.zh-CN.md

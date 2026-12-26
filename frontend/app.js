@@ -421,27 +421,32 @@ createApp({
     }
 
 
-    let hostReply=null;
+    let agendaTurn=null;
     async function regenerateAgenda() {
       const question=agendaFeedback.value.trim();
       if (!meetingId.value || !question || isDiscussing.value || meetingState.value!=='agenda_confirming') return;
       const id=crypto.randomUUID();
-      messages.value.push({id,type:'user',content:question});
-      hostReply=reactive({id:id+'-answer',type:'agent',isHost:true,name:sessionLeader.value.name,content:'',streaming:true});
-      messages.value.push(hostReply);
+      const ask=reactive({id,type:'user',phase:'agenda_chat',content:question});
+      const reply=reactive({id:id+'-answer',type:'agent',phase:'agenda_chat',speakerId:'host',
+        isHost:true,name:sessionLeader.value.name,content:'',streaming:true});
+      const turn={ask,reply,saved:false};
+      agendaTurn=turn;
+      messages.value.push(ask,reply);
       agendaFeedback.value='';
       isDiscussing.value=true;
       try {
         await streamSse(API+'/meetings/'+meetingId.value+'/host/chat','POST',{meeting_id:meetingId.value,user_feedback:question});
-      } catch (e) {statusText.value=e.message; agendaFeedback.value=question;}
+      } catch (e) {if(agendaTurn===turn)statusText.value=e.message;}
       finally {
-        if(hostReply){
-          hostReply.streaming=false;
-          hostReply.content=hostReply.content.replace(/\[NEED_REGENERATE\]|\[CALL:[^\]]*\]/g,'').trim();
-          if(!hostReply.content) messages.value=messages.value.filter(m=>m!==hostReply);
-          hostReply=null;
+        if(agendaTurn===turn&&!turn.saved){
+          messages.value=messages.value.filter(m=>m!==ask&&m!==reply);
+          agendaFeedback.value=question;
+          notify(L('议程对话未确认保存，请检查会谈记录。','Could not confirm the reply was saved. Check meeting history.'));
         }
-        isDiscussing.value=false;
+        if(agendaTurn===turn){
+          agendaTurn=null;
+          isDiscussing.value=false;
+        }
       }
     }
     async function streamSse(url, method = 'GET', body = null) {
@@ -469,7 +474,19 @@ createApp({
           await startMainDiscussion();
         }
       } finally {
-        if (currentSse === controller) currentSse = null;
+        if (currentSse === controller) {
+          currentSse = null;
+          if (meetingState.value === 'summary') {
+            // The browser lost the stream before a final meeting state arrived.
+            for (const id of Object.keys(currentSpeakerBuffers)) {
+              handleSseEvent('message_end', {id, failed:true});
+            }
+            meetingState.value = 'audience_qa';
+            summaryContent.value = '';
+            isDiscussing.value = false;
+            statusText.value = L('纪要生成中断，请重试。','Summary interrupted. Please retry.');
+          }
+        }
       }
     }
 
@@ -506,9 +523,23 @@ createApp({
     function handleSseEvent(event, data) {
       switch (event) {
         case 'host_chat':
-          if(hostReply)hostReply.content+=data.chunk||'';
+          if(agendaTurn)agendaTurn.reply.content+=data.chunk||'';
           scrollBottom();
           break;
+        case 'host_chat_done': {
+          if(!agendaTurn)break;
+          const {ask,reply}=agendaTurn;
+          ask.id=data.question_id;
+          if(data.reply_id){
+            Object.assign(reply,{id:data.reply_id,reply_to:ask.id,content:data.content,streaming:false});
+          }else{
+            messages.value=messages.value.filter(m=>m!==reply);
+          }
+          agendaTurn.saved=true;
+          statusText.value=t('chat.agenda_confirming');
+          scrollBottom();
+          break;
+        }
         case 'state':
           if(data.msg)statusText.value=data.msg;
           break;
@@ -563,7 +594,7 @@ createApp({
         }
         case 'agenda': {
           const stored=messages.value.find(m=>m.id==='agenda_original');
-          if(stored && !hostReply && meetingState.value==='agenda_confirming'){
+          if(stored && !agendaTurn && meetingState.value==='agenda_confirming'){
             stored.sections=data.sections||[];
             meetingAgenda.value=data;
             scrollBottom();
@@ -662,6 +693,7 @@ createApp({
           break;
         }
         case 'report_done': {
+          if (data.report) summaryContent.value = data.report;
           // 报告已追加在消息流中（token 方式），此处标记完成
           const rpt = messages.value.find(m => m.type === 'report');
           if (rpt) rpt.streaming = false;
@@ -998,6 +1030,7 @@ createApp({
       }
       localStorage.removeItem('multi-chat-saved-' + id);
       sessions.value = sessions.value.filter(s => s.id !== id);
+      if(!sessions.value.length && hasMoreHistory.value)loadSessions();
     }
 
 
@@ -1132,7 +1165,9 @@ createApp({
     const examples=RoundtableExamples.catalog(L);
     const dialog=ref(''), mode=ref(''), sample=ref(null), toast=ref(''), busy=ref(false);
     const historyError=ref(false), loadingSessions=ref(false), search=ref(''), librarySearch=ref('');
-    let historyRequest;
+    const hasMoreHistory=ref(false);
+    const historyPageSize=50;
+    let historyRequest, searchTimer;
     const draft=reactive({title:'',content:''});
     const page=computed(()=>currentPage.value==='chat' ? (reportOpen.value?'report':'live') : currentPage.value);
     const editor=computed(()=>roster.editor);
@@ -1140,8 +1175,6 @@ createApp({
     const modal=ref(null);
     const scene=RoundtableArt.scene;
     const currentStyle=computed(()=>hostStyles.find(a=>a[0]===hostStyle.value)||hostStyles[0]);
-    const filteredHistory=computed(()=>sessions.value.filter(s=>
-      [s.discussion_title,s.topic,s.preview,...(s.guest_names||[])].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())));
     const library=computed(()=>roster.library.filter(a=>
       [a.name,a.role,a.role_prompt].join(' ').toLowerCase().includes(librarySearch.value.trim().toLowerCase())));
     const progress=[
@@ -1236,7 +1269,7 @@ createApp({
       currentSse?.abort();
       currentSse=null;
       currentSpeakerBuffers={};
-      hostReply=null;
+      agendaTurn=null;
     }
     function configuration(){
       return JSON.stringify([getFullTopic(),hostStyle.value,materialPayload(),
@@ -1295,8 +1328,8 @@ createApp({
       }
       if(to==='library')librarySearch.value='';
       search.value='';
-      if(to==='history'||to==='home')loadSessions();
       currentPage.value=to;
+      if(to==='history'||to==='home')loadSessions();
     }
     function start(){
       if(!canStart.value)return;
@@ -1322,19 +1355,39 @@ createApp({
         {month:'short',day:'numeric',...(d.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'})};
       return d.toLocaleString(L('zh-CN','en-US'),fmt);
     }
-    async function loadSessions(){
+    watch(search,()=>{
+      if(currentPage.value!=='history')return;
+      clearTimeout(searchTimer);
+      historyRequest?.abort();
+      historyRequest=null;
+      sessions.value=[];
+      hasMoreHistory.value=false;
+      loadingSessions.value=true;
+      searchTimer=setTimeout(()=>loadSessions(),180);
+    });
+    async function loadSessions(append=false){
+      clearTimeout(searchTimer);
       historyRequest?.abort();
       const request=new AbortController();
       historyRequest=request;
       loadingSessions.value=true;
-      sessions.value=[];
+      historyError.value=false;
+      if(!append){
+        sessions.value=[];
+        hasMoreHistory.value=false;
+      }
+      const archive=currentPage.value==='history';
+      const params=new URLSearchParams({
+        limit:archive?historyPageSize+1:3, offset:sessions.value.length, q:archive?search.value.trim():''
+      });
       try{
-        const r=await fetch(API+'/history',{signal:request.signal});
+        const r=await fetch(API+'/history?'+params,{signal:request.signal});
         if(!r.ok)throw Error();
         const result=await r.json();
         if(request!==historyRequest)return;
-        sessions.value=result;
-        historyError.value=false;
+        hasMoreHistory.value=archive&&result.length>historyPageSize;
+        const ids=new Set(sessions.value.map(s=>s.id));
+        sessions.value.push(...result.slice(0,historyPageSize).filter(s=>!ids.has(s.id)));
       }catch{if(request===historyRequest)historyError.value=true;}
       finally{if(request===historyRequest)loadingSessions.value=false;}
     }
@@ -1463,9 +1516,9 @@ createApp({
     }
     function submit(){
       if(!canSubmit.value)return;
-      if(stage.value==='follow')sendFollowUp();
-      if(stage.value==='agenda')regenerateAgenda();
-      if(stage.value==='qa')sendAudienceQuestion();
+      if(stage.value==='follow')return sendFollowUp();
+      if(stage.value==='agenda')return regenerateAgenda();
+      if(stage.value==='qa')return sendAudienceQuestion();
     }
     function submitOnEnter(event){
       if(event.isComposing||event.shiftKey)return;
@@ -1560,7 +1613,7 @@ createApp({
     });
     return {
       L,t,scene,page,navigate,settings,notify,toast,busy,dialog,modal,activeDialog,editor,closeDialog,switchLang,
-      filteredHistory,search,historyError,loadingSessions,loadSessions,viewSession,deleteSession,formatDate,examples,openSample,
+      sessions,search,historyError,loadingSessions,hasMoreHistory,loadSessions,viewSession,deleteSession,formatDate,examples,openSample,
       roster,library,librarySearch,chooseRole,preset,prepare,topicTitle,topicContent,editTopic,draft,saveTopic,guestName,
       hostStyles,hostStyle,currentStyle,progress,pendingFiles,onFileSelect,materialStatus,readMaterial,materialsReady,
       modelIndexFor,modelLabel,modelTarget,addModel,selectProfile,unassigned,modelCount,

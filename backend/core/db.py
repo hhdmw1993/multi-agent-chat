@@ -117,6 +117,7 @@ def init_db():
             updated_at TEXT NOT NULL
         )
     """)
+    conn.execute("CREATE INDEX IF NOT EXISTS meeting_records_recent ON meeting_records(updated_at DESC, id DESC)")
     # 兼容旧表：materials 列不存在时自动添加
     try:
         conn.execute("ALTER TABLE meeting_records ADD COLUMN materials TEXT")
@@ -234,13 +235,33 @@ def get_record(meeting_id: str, *, with_credentials=False) -> Optional[dict]:
         return record
 
 
-def list_records(limit: int = 50) -> List[dict]:
-    conn = get_conn()
-    rows = conn.execute(
-        "SELECT * FROM meeting_records ORDER BY updated_at DESC LIMIT ?", (limit,)
-    ).fetchall()
-    conn.close()
-    return [_row_to_dict(r) for r in rows]
+def list_records(limit: int = 50, offset: int = 0, q: str = "") -> List[dict]:
+    """Page public summaries. Search the same fields the archive displays, before LIMIT."""
+    query = q.strip().casefold()
+    with closing(get_conn()) as conn:
+        conn.create_function("fold", 1, lambda value: (value or "").casefold())
+        rows = conn.execute("""
+            WITH summaries AS (
+                SELECT id, topic, discussion_title, state, created_at, updated_at,
+                       host_config, guests_config, coalesce(summary, '') <> '' AS has_summary,
+                       json_array_length(history) AS msg_count,
+                       (SELECT coalesce(json_extract(m.value, '$.speaker_name'), '') || '：' ||
+                               substr(json_extract(m.value, '$.content'), 1, 40)
+                          FROM json_each(r.history) AS m
+                         WHERE json_extract(m.value, '$.speaker_type') <> 'user'
+                         ORDER BY m.key DESC LIMIT 1) AS preview
+                  FROM meeting_records AS r
+            )
+            SELECT * FROM summaries
+             WHERE :q = '' OR instr(fold(discussion_title), :q) OR instr(fold(topic), :q)
+                OR instr(fold(json_extract(host_config, '$.name')), :q)
+                OR EXISTS (SELECT 1 FROM json_each(guests_config) AS g
+                            WHERE instr(fold(json_extract(g.value, '$.name')), :q))
+                OR instr(fold(preview), :q)
+             ORDER BY updated_at DESC, id DESC LIMIT :limit OFFSET :offset
+        """, {"q": query, "limit": limit, "offset": offset}).fetchall()
+    return [{**row, "host_config": json.loads(row["host_config"]),
+             "guests_config": json.loads(row["guests_config"])} for row in rows]
 
 
 def delete_record(meeting_id: str):

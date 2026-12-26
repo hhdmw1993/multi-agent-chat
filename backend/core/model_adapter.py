@@ -87,6 +87,7 @@ async def stream_chat(
                                             request=resp.request, response=resp)
 
             got_first_token = False
+            completed = False
             lines = resp.aiter_lines().__aiter__()
             while True:
                 try:
@@ -99,23 +100,49 @@ async def stream_chat(
                     reason = "间token超时" if got_first_token else "首token超时"
                     raise TimeoutError(f"{reason}：模型{model}无响应") from exc
 
-                if line.startswith("data: "):
-                    data = line[6:]
-                    if data == "[DONE]":
-                        break
-                    try:
-                        obj = json.loads(data)
-                        delta = obj["choices"][0]["delta"].get("content", "")
-                        if delta:
-                            got_first_token = True
-                            deadline = loop.time() + INTER_TOKEN_TIMEOUT
-                            yield delta
-                    except (ValueError, KeyError, IndexError, TypeError):
-                        continue
-            
+                if line.startswith("event:") and line[6:].strip() == "error":
+                    raise ValueError("模型服务返回流式错误")
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data:
+                    continue
+                if data == "[DONE]":
+                    completed = True
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("模型响应格式不完整") from exc
+                if not isinstance(obj, dict) or obj.get("error") is not None:
+                    raise ValueError("模型服务返回流式错误")
+                choices = obj.get("choices")
+                if choices == [] or (choices is None and "usage" in obj):
+                    continue  # Some providers emit usage in a separate frame.
+                if not isinstance(choices, list) or not isinstance(choices[0], dict):
+                    raise ValueError("模型响应格式不完整")
+                choice = choices[0]
+                reason = choice.get("finish_reason")
+                if reason == "length":
+                    raise ValueError("模型达到输出长度上限，回复不完整")
+                if reason not in (None, "", "stop") or choice.get("error") is not None:
+                    raise ValueError("模型未正常完成回复")
+                if reason == "stop":
+                    completed = True
+                delta = choice.get("delta") or {}
+                if not isinstance(delta, dict) or not isinstance(delta.get("content") or "", str):
+                    raise ValueError("模型响应格式不完整")
+                token = delta.get("content")
+                if token:
+                    got_first_token = True
+                    deadline = loop.time() + INTER_TOKEN_TIMEOUT
+                    yield token
+
             # 流结束后仍未拿到首token
             if not got_first_token:
                 raise TimeoutError(f"首token超时({FIRST_TOKEN_TIMEOUT}s)：流结束但无任何有效数据")
+            if not completed:
+                raise ValueError("模型响应提前结束，未收到完成标记")
 
 
 async def complete_chat(

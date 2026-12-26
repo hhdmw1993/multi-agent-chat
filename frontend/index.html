@@ -15,7 +15,7 @@
   <script defer src="model-profiles.js"></script>
   <script defer src="roles.js?v=77b83aac67bf"></script>
   <script defer src="example.js?v=6a1c1404cb1d"></script>
-  <script defer src="app.js?v=917ca3db903a"></script>
+  <script defer src="app.js?v=3a013227658e"></script>
 </head>
 <body>
 <p id="load-error" hidden role="alert">Multi-Chat 加载 Vue 失败，请检查网络后刷新页面。 / Vue failed to load. Check the connection and reload.</p>
@@ -95,12 +95,12 @@
           <div v-if="loadingSessions" class="empty">{{L('正在读取会谈记录…','Loading meetings…')}}</div>
           <div v-else-if="historyError" class="empty">
           {{L('暂时无法读取会谈记录，请检查本机后端服务。','Cannot load meetings. Check the local server.')}}
-          <button @click="loadSessions" class="mc-soft">{{liveText.retry}}</button>
+          <button @click="loadSessions()" class="mc-soft">{{liveText.retry}}</button>
         </div>
-        <div v-else-if="!filteredHistory.length" class="empty">
+        <div v-else-if="!sessions.length" class="empty">
           {{search?L('没有匹配的记录','No matches'):L('会谈开始后，记录会出现在这里。','Meetings will appear here once started.')}}
         </div>
-        <div v-for="s in (page==='home'?filteredHistory.slice(0,3):filteredHistory)" :key="s.id" class="history-line">
+        <div v-for="s in sessions.slice(0,3)" :key="s.id" class="history-line">
           <button class="mx-history" :disabled="busy" @click="viewSession(s)">
             <span><room-icon name="chat"></room-icon><span>{{s.discussion_title||s.topic}}</span></span>
             <span class="mx-stack"><portrait v-for="(p,i) in s.participants.slice(0,5)" :person="p" :key="i"></portrait></span>
@@ -187,15 +187,15 @@
     <section v-if="page==='history'" class="mx-constrain mx-folder">
       <div class="mx-row mx-bar"><h2>{{L('会谈记录','History')}}</h2><button class="mx-primary" @click="navigate('home')"><room-icon name="plus"></room-icon>{{L('新会谈','New meeting')}}</button></div>
       <input class="search" type="search" v-model="search" :placeholder="L('查找议题或嘉宾…','Find a topic or guest…')" :aria-label="L('搜索会谈','Search meetings')">
-      <div id="mx-all"><div v-if="loadingSessions" class="empty">{{L('正在读取会谈记录…','Loading meetings…')}}</div>
-        <div v-else-if="historyError" class="empty">
+      <div id="mx-all" :aria-busy="loadingSessions"><div v-if="loadingSessions&&!sessions.length" class="empty">{{L('正在读取会谈记录…','Loading meetings…')}}</div>
+        <div v-else-if="historyError&&!sessions.length" class="empty">
           {{L('暂时无法读取会谈记录，请检查本机后端服务。','Cannot load meetings. Check the local server.')}}
-          <button @click="loadSessions" class="mc-soft">{{liveText.retry}}</button>
+          <button @click="loadSessions()" class="mc-soft">{{liveText.retry}}</button>
         </div>
-        <div v-else-if="!filteredHistory.length" class="empty">
+        <div v-else-if="!sessions.length" class="empty">
           {{search?L('没有匹配的记录','No matches'):L('会谈开始后，记录会出现在这里。','Meetings will appear here once started.')}}
         </div>
-        <div v-for="s in (page==='home'?filteredHistory.slice(0,3):filteredHistory)" :key="s.id" class="history-line">
+        <div v-for="s in sessions" :key="s.id" class="history-line">
           <button class="mx-history" :disabled="busy" @click="viewSession(s)">
             <span><room-icon name="chat"></room-icon><span>{{s.discussion_title||s.topic}}</span></span>
             <span class="mx-stack"><portrait v-for="(p,i) in s.participants.slice(0,5)" :person="p" :key="i"></portrait></span>
@@ -203,7 +203,11 @@
             <span class="mx-date">{{formatDate(s.updated_at)}}</span><room-icon name="chevron-right"></room-icon>
           </button>
           <button v-if="page==='history'" @click="deleteSession(s.id)" class="mc-soft" :aria-label="L('删除会谈','Delete meeting')"><room-icon name="trash"></room-icon></button>
-        </div></div>
+        </div>
+        <button v-if="hasMoreHistory" class="mc-soft" :disabled="loadingSessions" @click="loadSessions(true)">
+          {{loadingSessions?L('加载中…','Loading…'):historyError?liveText.retry:L('加载更多会谈','Load more meetings')}}
+        </button>
+      </div>
     </section>
     <section v-if="page==='library'" class="mx-constrain mx-folder">
       <div class="mx-row mx-bar"><h2>{{L('角色库','Roles')}}</h2><button class="mc-soft" @click="navigate(topicTitle.trim()&&roster.prepared?'setup':'home')">{{topicTitle.trim()&&roster.prepared?L('查看参会阵容','View roster'):L('回到首页','Home')}}<room-icon name="arrow-right"></room-icon></button></div>

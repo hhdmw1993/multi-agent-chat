@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import AsyncGenerator, Dict, List, Optional, Callable
@@ -64,6 +65,13 @@ class MeetingEngine:
     # 阶段一：生成议程
     # ─────────────────────────────────────────
 
+    def _host_messages(self, prompt: str) -> list[dict]:
+        messages = []
+        if self.meeting.host.system_prompt.strip():
+            messages.append({"role": "system", "content": self.meeting.host.system_prompt})
+        messages.append({"role": "user", "content": prompt})
+        return messages
+
     async def generate_agenda(self) -> AsyncGenerator[dict, None]:
         """流式生成议程，返回 SSE 事件流"""
         self.meeting.state = MeetingState.PREPARING
@@ -81,7 +89,7 @@ class MeetingEngine:
         full_text = ""
 
         # 后台静默生成，不向前端流 JSON token
-        async for chunk in stream_chat(host_cfg, [{"role": "user", "content": prompt}], temperature=0.3):
+        async for chunk in stream_chat(host_cfg, self._host_messages(prompt), temperature=0.3):
             full_text += chunk
 
         # 解析 JSON 议程
@@ -120,7 +128,7 @@ class MeetingEngine:
         )
         host_cfg = self._get_model_config("host")
         full_text = ""
-        async for chunk in stream_chat(host_cfg, [{"role": "user", "content": prompt}], temperature=0.3):
+        async for chunk in stream_chat(host_cfg, self._host_messages(prompt), temperature=0.3):
             full_text += chunk
         try:
             agenda_data = json.loads(self._extract_json(full_text))
@@ -164,7 +172,7 @@ class MeetingEngine:
         if self.meeting.tavily_key and any(kw in user_message for kw in search_keywords):
             try:
                 from utils.search_tool import search_topic
-                yield {"event": "host_chat", "data": {"chunk": "（正在联网搜索最新资讯...）\n\n"}}
+                yield {"event": "state", "data": {"msg": "正在联网搜索最新资讯…"}}
                 search_context = await search_topic(user_message, self.meeting.tavily_key, max_results=3)
             except Exception:
                 pass
@@ -178,14 +186,32 @@ class MeetingEngine:
         ) + style_inj
         host_cfg = self._get_model_config("host")
         full_reply = ""
-        # 收集完整回复（不过滤，保持流式响应）
+        question = Message(speaker_id="user", speaker_name="您", speaker_type=SpeakerType.USER,
+                           content=user_message, phase="agenda_chat", section_idx=-1)
+        async for chunk in stream_chat(host_cfg, self._host_messages(prompt), temperature=0.7):
+            full_reply += chunk
+            yield {"event": "host_chat", "data": {"chunk": chunk}}
+
+        # Commit both sides before exposing IDs for bookmarks and follow-ups.
+        content = _without_control_tags(full_reply)
+        if not content and "[NEED_REGENERATE]" not in full_reply:
+            raise ValueError("主持人未返回有效内容")
+        pair = [question]
+        if content:
+            host = self.meeting.host
+            pair.append(Message(speaker_id=host.id, speaker_name=host.name, speaker_type=SpeakerType.HOST,
+                                color=host.color, content=content, phase="agenda_chat",
+                                reply_to=question.id, section_idx=-1))
+        self.meeting.history.extend(pair)
         try:
-            async for chunk in stream_chat(host_cfg, [{"role": "user", "content": prompt}], temperature=0.7):
-                full_reply += chunk
-                yield {"event": "host_chat", "data": {"chunk": chunk}}
-        except Exception as e:
-            import traceback; traceback.print_exc()
-            yield {"event": "host_chat", "data": {"chunk": f"[错误: {e}]"}}
+            if self._on_message_saved and self._on_message_saved() is False:
+                raise RuntimeError("议程对话保存失败，请重试")
+        except Exception:
+            del self.meeting.history[-len(pair):]
+            raise
+        yield {"event": "host_chat_done", "data": {
+            "question_id": question.id, "reply_id": pair[-1].id if content else None, "content": content,
+        }}
 
         # 完整回复接收后，如果包含标记，重新生成议程
         if "[NEED_REGENERATE]" in full_reply:
@@ -517,7 +543,7 @@ class MeetingEngine:
     async def generate_report(self) -> AsyncGenerator[dict, None]:
         agenda_text = self._format_agenda()
         history_text = "\n\n".join(
-            f"【{m.speaker_name}】{m.content}" for m in self.meeting.history
+            f"【{m.speaker_name}】{m.content}" for m in self.meeting.history if m.phase != "agenda_chat"
         )
         prompt = REPORT_GENERATION_PROMPT.format(
             topic=self.meeting.topic,
@@ -527,7 +553,7 @@ class MeetingEngine:
         host_cfg = self._get_model_config("host")
         report_text = ""
         yield self._msg_start_event("system", "会议报告", SpeakerType.SYSTEM, "#888")
-        async for chunk in stream_chat(host_cfg, [{"role": "user", "content": prompt}], temperature=0.3):
+        async for chunk in stream_chat(host_cfg, self._host_messages(prompt), temperature=0.3):
             report_text += chunk
             yield {"event": "token", "data": {"speaker_id": "system", "token": chunk}}
         yield self._msg_end_event("system")
@@ -670,7 +696,9 @@ class MeetingEngine:
         prompt: str, messages: list = None,
         section_idx: int = None, phase: str = None, question: Message = None
     ) -> AsyncGenerator[dict, None]:
-        if messages is None:
+        if speaker_type == SpeakerType.HOST:
+            messages = self._host_messages(prompt)
+        elif messages is None:
             messages = [{"role": "user", "content": prompt}]
         cfg = self._get_model_config(speaker_id)
         full_text = ""
@@ -695,13 +723,8 @@ class MeetingEngine:
             failed = True
 
         # 清理控制标记后再存入历史
-        clean_text = full_text.replace('[NEED_REGENERATE]', '')
-        clean_text = __import__('re').sub(r'\[CALL:[^\]]*\]', '', clean_text).strip()
-
-        # ── LLM 重复词清洗（如"直接直接""等等等等""刚才刚才"）──
-        clean_text = _dedup_repetitive_text(clean_text)
-
-        if failed or len(clean_text) < 3:
+        clean_text = _without_control_tags(full_text)
+        if failed or not clean_text:
             if question:
                 question.status = "failed"
                 if self._on_message_saved:
@@ -772,7 +795,8 @@ class MeetingEngine:
         return self.model_configs.get(agent_id, self.model_configs.get("host", {}))
 
     def _recent_history(self, n: int = 5) -> str:
-        msgs = [m for m in self.meeting.history if m.status not in ("queued", "failed")][-n:]
+        msgs = [m for m in self.meeting.history
+                if m.phase != "agenda_chat" and m.status not in ("queued", "failed")][-n:]
         return "\n".join(f"{m.speaker_name}：{m.content[:300]}" for m in msgs)
 
     def _last_message_of(self, speaker_id: str) -> str:
@@ -787,10 +811,9 @@ class MeetingEngine:
         for m in self.meeting.history:
             # 包含所有发言者：嘉宾、主持人、用户（观众提问）
             # 排除系统消息和板块标记
-            if m.speaker_type in (SpeakerType.GUEST, SpeakerType.HOST, SpeakerType.USER):
-                content = m.content if len(m.content) <= 2000 else m.content[:2000] + "..."
+            if m.phase != "agenda_chat" and m.speaker_type in (SpeakerType.GUEST, SpeakerType.HOST, SpeakerType.USER):
                 prefix = "【观众】" if m.speaker_type == SpeakerType.USER else ""
-                lines.append(f"{prefix}{m.speaker_name}：{content}")
+                lines.append(f"{prefix}{m.speaker_name}：{m.content}")
         return "\n".join(lines)
 
     def _format_agenda(self) -> str:
@@ -876,7 +899,6 @@ class MeetingEngine:
             yield ev
 
         # 解析 [CALL:...] 指令
-        import re
         call_match = re.search(r'\[CALL:([^\]]+)\]', host_intro)
         if call_match:
             raw = call_match.group(1).strip()
@@ -931,37 +953,6 @@ class MeetingEngine:
 # 文本后处理工具函数
 # ─────────────────────────────────────────
 
-def _dedup_repetitive_text(text: str) -> str:
-    """清洗 LLM 输出的逐字/逐词重复（口吃式输出）。
-
-    实际观测到的异常模式（LLM repetition bug）：
-      - "打断**打断****式式****插入插入**）" → "打断式插入）"
-      - "才**才****刚刚****刚才****说说**" → "才刚刚说说"
-      - "必须**必须****须须****找到找到****到到****刚刚****需需****场景场景**" → "必须须找到到刚需场景"
-
-    特征：模型把每个汉字或2字词都复制一遍，形成交替的 单字重复/双字重复。
-    这是流式生成时 attention 机制故障导致的典型表现。
-
-    策略：迭代式贪心去重，每次消除紧邻的1-2字重复片段，最多5轮收敛。
-    对标点、英文、正常叠词（看看、试试）不做处理。
-    """
-    import re
-
-    if not text:
-        return text
-
-    # 迭代去重：因为外层去重可能暴露内层重复
-    # 例：打断打断式式 → 第1轮去掉打断打断 → 打断式式 → 第2轮去掉式式 → 打断式
-    prev = None
-    for _ in range(5):
-        # 核心模式：1-2个中文字符，紧跟完全相同的内容（1次或多次）
-        new_text = re.sub(
-            r'([\u4e00-\u9fff]{1,2})\1+',   # 匹配 AA、AAA、AAAA...
-            r'\1',                            # 替换为单个
-            text
-        )
-        if new_text == text:
-            break
-        text = new_text
-
-    return text.strip()
+def _without_control_tags(text: str) -> str:
+    """Remove engine commands only. Adjacent Chinese characters can carry meaning."""
+    return re.sub(r"\[CALL:[^\]]*\]", "", text.replace("[NEED_REGENERATE]", "")).strip()

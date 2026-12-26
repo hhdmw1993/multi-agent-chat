@@ -4,11 +4,11 @@ import json
 import logging
 import uuid
 from contextlib import aclosing
-from typing import Dict, Optional
+from typing import Annotated, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -23,7 +23,7 @@ from core.meeting_engine import MeetingEngine
 from core.db import upsert_record, get_record, list_records, delete_record
 from utils.file_parser import extract_text, prepare_material
 
-app = FastAPI(title="AI 圆桌会议系统", version="0.3.0")
+app = FastAPI(title="AI 圆桌会议系统", version="0.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -392,10 +392,13 @@ async def agenda_feedback(meeting_id: str, req: AgendaFeedbackRequest):
 async def host_chat(meeting_id: str, req: AgendaFeedbackRequest):
     """SSE：与主持人自由对话（可回答问题，必要时重新生成议程）"""
     engine = _get_or_create_engine(meeting_id)
+    question = (req.user_feedback or "").strip()
+    if not question:
+        raise HTTPException(422, "请输入议程问题或修改意见")
 
     async def generate():
         try:
-            async for ev in engine.host_chat(req.user_feedback or ""):
+            async for ev in engine.host_chat(question):
                 yield _sse_format(ev)
         except Exception as e:
             logger.error(f"[host/chat] 主持人对话异常: {e}", exc_info=True)
@@ -505,7 +508,10 @@ async def _summary_stream(engine: MeetingEngine):
     meeting = engine.meeting
     meeting.state = MeetingState.SUMMARY
     yield _sse_format(engine._state_event(meeting.state))
-    if not meeting.report:
+    if meeting.report:
+        # The previous request may have saved the report just before disconnect.
+        yield _sse_format({"event": "report_done", "data": {"report": meeting.report}})
+    else:
         async for ev in engine._host_summary():
             yield _sse_format(ev)
     if not meeting.report:
@@ -533,22 +539,12 @@ async def summarize_meeting(meeting_id: str):
 # ═══════════════════════════════════════
 
 @app.get("/history")
-def list_history():
+def list_history(q: str = "", limit: Annotated[int, Query(ge=1, le=100)] = 50,
+                 offset: Annotated[int, Query(ge=0)] = 0):
     """获取历史会谈列表（摘要，不含完整消息）"""
-    records = list_records(50)
+    records = list_records(limit=limit, offset=offset, q=q)
     result = []
     for r in records:
-        history = r.get("history") or []
-        # 最后一条非用户发言的内容摘要
-        last_msg = next(
-            (m for m in reversed(history) if m.get("speaker_type") != "user"),
-            None
-        )
-        preview = ""
-        if last_msg:
-            name = last_msg.get("speaker_name", "")
-            content = last_msg.get("content", "")[:40]
-            preview = f"{name}：{content}"
         # 参与者颜色（主持人+嘉宾）
         hc = r["host_config"] or {}
         gc = r["guests_config"] or []
@@ -566,11 +562,11 @@ def list_history():
             "host_name": hc.get("name", "主持人"),
             "guest_names": [g["name"] for g in gc],
             "participants": participants,
-            "msg_count": len(history),
-            "preview": preview,
+            "msg_count": r["msg_count"],
+            "preview": r["preview"] or "",
             "created_at": r["created_at"],
             "updated_at": r["updated_at"],
-            "has_summary": bool(r.get("summary")),
+            "has_summary": bool(r["has_summary"]),
         })
     return result
 
@@ -644,12 +640,7 @@ async def resume_meeting(meeting_id: str):
         model_configs[g.get("id", "")] = g.get("model_config", hc_cfg)
     model_configs_store[meeting_id] = model_configs
 
-    def _auto_save():
-        try:
-            upsert_record(meeting_id, _meeting_to_record(meeting))
-        except Exception as e:
-            logger.warning(f"[auto_save] 持久化失败(非致命): {e}")
-    engine = MeetingEngine(meeting, model_configs, on_message_saved=_auto_save)
+    engine = MeetingEngine(meeting, model_configs, on_message_saved=lambda: _auto_save(meeting))
     engines[meeting_id] = engine
 
     # 6b. 构建议程文本供 prompt 使用
@@ -662,6 +653,7 @@ async def resume_meeting(meeting_id: str):
         return "\n".join(lines)
 
     def _fmt_history(hist):
+        hist = [m for m in hist if m.phase != "agenda_chat"]
         if not hist:
             return "（暂无记录）"
         return "\n".join(f"【{m.speaker_name}】{m.content}" for m in hist)
@@ -709,7 +701,7 @@ async def resume_meeting(meeting_id: str):
                 async for chunk in _summary_stream(engine):
                     yield chunk
                 return
-            if saved_state == MeetingState.WARMUP and not meeting.history:
+            if saved_state == MeetingState.WARMUP and not any(m.phase != "agenda_chat" for m in meeting.history):
                 async for ev in engine._host_warmup():
                     yield _sse_format(ev)
 
@@ -1089,6 +1081,15 @@ def _restore_meeting_from_db(meeting_id: str) -> bool:
     return True
 
 
+def _auto_save(meeting: Meeting) -> bool:
+    try:
+        upsert_record(meeting.id, _meeting_to_record(meeting))
+        return True
+    except Exception as exc:
+        logger.warning(f"[auto_save] 持久化失败: {exc}")
+        return False
+
+
 def _get_or_create_engine(meeting_id: str) -> MeetingEngine:
     if meeting_id not in engines:
         # 先检查内存，没有则尝试从DB恢复
@@ -1099,10 +1100,5 @@ def _get_or_create_engine(meeting_id: str) -> MeetingEngine:
 
         m = meetings[meeting_id]
         cfg = model_configs_store.get(meeting_id, {})
-        def _auto_save():
-            try:
-                upsert_record(meeting_id, _meeting_to_record(m))
-            except Exception as e:
-                logger.warning(f"[auto_save] 持久化失败(非致命): {e}")
-        engines[meeting_id] = MeetingEngine(m, cfg, on_message_saved=_auto_save)
+        engines[meeting_id] = MeetingEngine(m, cfg, on_message_saved=lambda: _auto_save(m))
     return engines[meeting_id]

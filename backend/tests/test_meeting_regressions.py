@@ -295,6 +295,180 @@ class MeetingTests(unittest.IsolatedAsyncioTestCase):
         await consume(await api.summarize_meeting(m.id))
         self.assertEqual(api.get_history(m.id)["summary"], "A complete model reply.")
 
+    async def test_incomplete_stream_never_finishes_meeting(self):
+        m = await self.create()
+        await consume(await api.stream_discuss(m.id))
+        before = api.get_history(m.id)["history"]
+        partial = 'data: {"choices":[{"delta":{"content":"Next we need"}}]}\n\n'
+        for ending in (
+            '',
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n',
+            'data: {"error":{"message":"provider error"}}\n\ndata: [DONE]\n\n',
+            'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n',
+            'data: {broken}\n\ndata: [DONE]\n\n',
+        ):
+            with self.subTest(ending=ending):
+                client = httpx.AsyncClient(transport=httpx.MockTransport(
+                    lambda req: httpx.Response(200, text=partial + ending)))
+                with patch.object(meeting_engine, "stream_chat", model_adapter.stream_chat), \
+                     patch.object(model_adapter.httpx, "AsyncClient", return_value=client), \
+                     self.assertLogs("meeting_engine"):
+                    events = await consume(await api.summarize_meeting(m.id))
+                self.assertIn("summary_failed", "".join(events))
+                record = api.get_history(m.id)
+                self.assertEqual(record["state"], "audience_qa")
+                self.assertIsNone(record["summary"])
+                self.assertEqual(record["history"], before)
+        await consume(await api.summarize_meeting(m.id))
+        self.assertEqual(api.get_history(m.id)["state"], "ended")
+
+    async def test_completed_streams_with_terminal_marker_or_stop(self):
+        for ending in ('data: [DONE]\n\n', 'data: {"choices":[{"finish_reason":"stop","delta":{}}]}\n\n'):
+            stream = (': keep-alive\n\ndata:{"choices":[{"delta":{"content":"同意"}}]}\n\n'
+                      'data: {"choices":[],"usage":{"total_tokens":42}}\n\n' + ending)
+            client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=stream)))
+            with patch.object(model_adapter.httpx, "AsyncClient", return_value=client):
+                self.assertEqual(await model_adapter.complete_chat({}, []), "同意")
+
+    async def test_unchanged_speech_and_short_replies(self):
+        m = await self.create()
+        engine = api._get_or_create_engine(m.id)
+        for original in ("成本和收益要一一对应，先等等，再看看数据。", "同意", "好"):
+            async def reply(*args):
+                yield original
+            with patch.object(meeting_engine, "stream_chat", reply):
+                events = [e async for e in engine._host_warmup()]
+            self.assertEqual(events[-1]["data"]["content"], original)
+            self.assertEqual(api.get_history(m.id)["history"][-1]["content"], original)
+
+    async def test_summary_gets_end_of_long_speech(self):
+        m = await self.create()
+        original = "Long discussion. " * 250 + "最终结论为暂缓开店。"
+        m.history.append(api.Message(speaker_id="A", speaker_name="A", speaker_type="guest", content=original))
+        prompts = []
+        async def reply(config, messages):
+            prompts.append(messages[-1]["content"])
+            yield "Summary"
+        with patch.object(meeting_engine, "stream_chat", reply):
+            await consume(await api.summarize_meeting(m.id))
+        self.assertIn(original, prompts[0])
+
+    async def test_host_instructions_reach_only_host(self):
+        m = await self.create()
+        m.host.system_prompt = "主持人专属风格"
+        m.tavily_key = None
+        calls = []
+        async def capture(config, messages, **kwargs):
+            calls.append((config["apiKey"], messages))
+            if len(calls) <= 2:
+                yield m.agenda.model_dump_json()
+            else:
+                yield "Complete answer"
+        with patch.object(meeting_engine, "stream_chat", capture):
+            await consume(await api.stream_agenda(m.id))
+            feedback = api.AgendaFeedbackRequest(meeting_id=m.id, user_feedback="调整议程")
+            await consume(await api.agenda_feedback(m.id, feedback))
+            await consume(await api.host_chat(m.id, feedback))
+            api.cleanup_meeting(m.id)
+            await consume(await api.stream_discuss(m.id))
+            await consume(await api.summarize_meeting(m.id))
+        self.assertGreater(len(calls), 6)
+        self.assertTrue(any("guest" in key for key, _ in calls))
+        for key, messages in calls:
+            if key == "test-host-secret":
+                self.assertEqual(messages[0], {"role": "system", "content": m.host.system_prompt})
+                self.assertEqual(messages[-1]["role"], "user")
+            else:
+                self.assertNotIn(m.host.system_prompt, str(messages))
+
+    async def test_agenda_chat_restored_and_quotable(self):
+        m = await self.create()
+        m.state = MeetingState.AGENDA_CONFIRMING
+        request = api.AgendaFeedbackRequest(meeting_id=m.id, user_feedback="议程有几节？")
+        events = await consume(await api.host_chat(m.id, request))
+        question, answer = api.get_history(m.id)["history"]
+        self.assertEqual(question["content"], request.user_feedback)
+        self.assertEqual(answer["reply_to"], question["id"])
+        self.assertEqual(answer["phase"], "agenda_chat")
+        self.assertEqual(answer["section_idx"], -1)
+        self.assertEqual(answer["content"], "A complete model reply.")
+        for msg in (question, answer):
+            self.assertIn(msg["id"], "".join(events))
+        api.cleanup_meeting(m.id)
+        engine = api._get_or_create_engine(m.id)
+        self.assertNotIn(request.user_feedback, engine._build_discussion_summary())
+        engine.meeting.state = MeetingState.SECTION
+        await api.queue_followup(m.id, FollowUpRequest(
+            id="follow", question="请解释", target="A", quote_id=answer["id"]))
+        self.assertEqual(api.get_history(m.id)["history"][-1]["quote_id"], answer["id"])
+
+    async def test_retry_replays_saved_summary_without_another_model_call(self):
+        m = await self.create()
+        response = await api.summarize_meeting(m.id)
+        async for event in response.body_iterator:
+            if "event: message_end" in event:
+                break
+        await response.body_iterator.aclose()
+        api.cleanup_meeting(m.id)
+        with patch.object(meeting_engine, "stream_chat") as model:
+            retry = await consume(await api.summarize_meeting(m.id))
+        model.assert_not_called()
+        self.assertIn("event: report_done", "".join(retry))
+        self.assertIn("A complete model reply.", "".join(retry))
+        self.assertEqual(len(api.get_history(m.id)["history"]), 1)
+        self.assertEqual(api.get_history(m.id)["state"], "ended")
+
+    async def test_agenda_chat_save_failure_has_no_phantom_messages(self):
+        m = await self.create()
+        request = api.AgendaFeedbackRequest(meeting_id=m.id, user_feedback="请确认")
+        with patch.object(api, "upsert_record", side_effect=OSError("disk full")), self.assertLogs("main_v2"):
+            events = await consume(await api.host_chat(m.id, request))
+        self.assertNotIn("host_chat_done", "".join(events))
+        self.assertIn("event: error", "".join(events))
+        self.assertEqual(m.history, [])
+        self.assertEqual(api.get_history(m.id)["history"], [])
+
+    async def test_agenda_change_saves_clean_reply_and_revised_sections(self):
+        m = await self.create()
+        request = api.AgendaFeedbackRequest(meeting_id=m.id, user_feedback="增加风险分析")
+        replies = iter(["同意\n[NEED_REGENERATE]", '{"sections":[{"title":"风险分析"}]}'])
+        async def reply(*args, **kwargs):
+            yield next(replies)
+        with patch.object(meeting_engine, "stream_chat", reply):
+            events = await consume(await api.host_chat(m.id, request))
+        self.assertIn("event: agenda", "".join(events))
+        record = api.get_history(m.id)
+        self.assertEqual(record["history"][-1]["content"], "同意")
+        self.assertEqual(record["agenda"]["sections"][0]["title"], "风险分析")
+
+    async def test_history_searches_past_first_page(self):
+        m = await self.create()
+        data = api._meeting_to_record(m)
+        data["topic"] = "Old 100%_Only"
+        data["guests_config"][0]["name"] = "特邀嘉宾"
+        data["history"] = [{"speaker_type":"guest", "speaker_name":"A", "content":"隐藏预览"},
+                           {"speaker_type":"user", "content":"pending"}]
+        db.upsert_record("a-old", data)
+        data.update(topic="New", history=[], guests_config=[], host_config={})
+        for i in range(50):
+            db.upsert_record(f"new-{i}", data)
+        with closing(db.get_conn()) as conn, conn:
+            conn.execute("UPDATE meeting_records SET updated_at='2026-01-01'")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as client:
+            first = (await client.get("/history")).json()
+            rest = (await client.get("/history", params={"offset":50, "limit":10})).json()
+            self.assertEqual(len(first), 50)
+            self.assertEqual(len({row["id"] for row in first + rest}), 52)
+            self.assertIn("a-old", [row["id"] for row in rest])
+            for query in ("100%_only", "特邀嘉宾", "隐藏预览"):
+                matches = (await client.get("/history", params={"q":query})).json()
+                self.assertEqual([r["id"] for r in matches], ["a-old"])
+                self.assertEqual(matches[0]["msg_count"], 2)
+                self.assertNotIn("history", matches[0])
+                self.assertNotIn("test-host-secret", str(matches))
+            for params in ({"offset":-1}, {"limit":0}, {"limit":1000}):
+                self.assertEqual((await client.get("/history", params=params)).status_code, 422)
+
     async def test_legacy_message_id_stable_after_restore(self):
         m = await self.create()
         record = db.get_record(m.id, with_credentials=True)
